@@ -214,7 +214,7 @@ reported P&L comes from the fills.
 | Estimated round-trip commissions | At most 1% of R | Skips trades whose estimated fees are too large relative to planned risk. |
 | Max drawdown breaker | $6,000 | Trips a separate entry-blocking breaker; manual reset is required in live behavior. |
 | Quantity / order value | 500 shares / $30,000 | Per-order caps. |
-| Entries / open orders | 5 per ET day / 2 open orders | Stops excess entry traffic. The open-order count covers every open non-stop order in the account (this strategy's entries and exits, but also manual orders and other strategies' orders); paperbot protective stops are not counted. It only blocks new BUYs. |
+| Entries / open orders | 5 per ET day / 2 open orders | Stops excess entry traffic. The open-order count covers open entry orders in the account (this strategy's, other strategies' and manual orders); paperbot protective stops and closing SELLs are not counted. It only blocks new BUYs. |
 | Daily loss | $2,000 | Halts new entries when IBKR daily P&L reaches the threshold. At the moment of the halt, the bot cancels its working entry **and exit** orders (stops stay); new exits and stop updates are still allowed afterwards, and a decided exit is re-sent on a later pass. |
 
 **Three hypothetical scenarios** (not actual AAPL or other historical data):
@@ -301,7 +301,7 @@ GTC stop remains.
 | Estimated round-trip commissions | At most 1% of R | Rejects a trade if the fee estimate is too high. |
 | Max drawdown breaker / daily loss | $6,000 / $2,000 | Blocks new entries after breaker or daily-loss trip. The trip cancels working entry and exit orders once; exits are re-sent afterwards and stops stay. |
 | Quantity / order value | 1,000 shares / $30,000 | Per-order caps. |
-| Entries / open orders | 5 per ET day / 3 open orders | Limits entry count and open orders. The open-order count includes every open non-stop order in the account, manual ones included; protective stops are excluded. Only new BUYs are blocked. |
+| Entries / open orders | 5 per ET day / 3 open orders | Limits entry count and open orders. The open-order count includes open entry orders in the account, manual ones included; paperbot protective stops and closing SELLs are excluded. Only new BUYs are blocked. |
 
 **Configuration and parameter effects:**
 
@@ -394,7 +394,7 @@ through OCA. This strategy has no breakeven or trailing management blocks.
 | Estimated round-trip commissions | At most 5% of R | Higher fee allowance than the other profiles, specifically to permit tight-stop ETF scalps; costs still reduce P&L. |
 | Max drawdown breaker / daily loss | $6,000 / $2,000 | Blocks new entries when tripped. The trip cancels working entry and exit orders once; exits are re-sent afterwards and stops stay. |
 | Quantity / order value | 500 shares / $30,000 | Per-order caps. |
-| Entries / open orders | 5 per ET day / 2 open orders | Limits order traffic. The open-order count includes every open non-stop order in the account, manual ones included; protective stops are excluded. Only new BUYs are blocked. |
+| Entries / open orders | 5 per ET day / 2 open orders | Limits order traffic. The open-order count includes open entry orders in the account, manual ones included; paperbot protective stops and closing SELLs are excluded. Only new BUYs are blocked. |
 | Per-symbol daily entries | 3 | Applies in addition to the global daily order cap. |
 
 **Configuration and parameter effects:**
@@ -467,7 +467,7 @@ shown in each strategy's risk table:
 | Maximum commission as % of R | Permits trades where fees consume a larger share of planned risk. | Rejects more fee-heavy/tight-stop trades. |
 | Maximum drawdown / daily loss | Allows a larger loss before the respective breaker/entry halt. | Halts new entries earlier; does not itself liquidate existing holdings. |
 | Quantity / order value | Permits larger individual orders. | Caps or blocks larger orders. |
-| Orders per day / open orders | Allows more daily entries / working orders. | Limits entry throughput; open-order cap excludes protective stops. |
+| Orders per day / open orders | Allows more daily entries / working orders. | Limits entry throughput; open-order cap excludes paperbot stops and closing SELLs. |
 
 In each case, increasing one limit does not override the other limits or
 broker buying power. Configuration changes to risk settings are also pinned by

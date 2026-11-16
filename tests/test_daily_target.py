@@ -151,8 +151,23 @@ class CapitalCapTest(unittest.TestCase):
         positions = [NS(contract=NS(secType="STK"), position=10.0, avgCost=100.5),
                      NS(contract=NS(secType="OPT"), position=1.0, avgCost=500.0),  # not stock
                      NS(contract=NS(secType="STK"), position=0.0, avgCost=50.0)]
-        buys = [NS(order=NS(totalQuantity=8, lmtPrice=50.0), orderStatus=NS(remaining=5.0))]
+        buys = [NS(order=NS(totalQuantity=8, lmtPrice=50.0),
+                   orderStatus=NS(filled=3.0, remaining=5.0))]
         self.assertAlmostEqual(deployed_usd(positions, buys), 10 * 100.5 + 5 * 50.0)
+
+    def test_partly_filled_buy_is_not_double_counted(self):
+        """The 3 filled shares are in the position; only the 5 unfilled ones count as a
+        working BUY, even while ib_async still reports remaining=0 (its default)."""
+        positions = [NS(contract=NS(secType="STK"), position=3.0, avgCost=50.0)]
+        live = [NS(order=NS(totalQuantity=8, lmtPrice=50.0),
+                   orderStatus=NS(filled=3.0, remaining=0.0))]
+        self.assertAlmostEqual(deployed_usd(positions, live), 3 * 50.0 + 5 * 50.0)
+        done = [NS(order=NS(totalQuantity=8, lmtPrice=50.0),
+                   orderStatus=NS(filled=8.0, remaining=0.0))]
+        self.assertAlmostEqual(deployed_usd(positions, done), 3 * 50.0)
+        # the simulator's order: no orderStatus.remaining, `filled` on the order itself
+        sim = [NS(order=NS(totalQuantity=8, lmtPrice=50.0, filled=3))]
+        self.assertAlmostEqual(deployed_usd(positions, sim), 3 * 50.0 + 5 * 50.0)
 
     def test_unknown_cost_fails_closed(self):
         no_cost = [NS(contract=NS(secType="STK"), position=10.0, avgCost=float("nan"))]

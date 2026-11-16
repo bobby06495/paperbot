@@ -23,11 +23,16 @@ from ib_async import IB, Trade
 from paperbot.core import market_data as md
 from paperbot.core.common import log, push, warn_once
 from paperbot.core.risk import CancelRequest, StopUpdate
-from paperbot.core.sizing import LIMIT_SLIPPAGE, closing_sell, split_shares, to_tick
+from paperbot.core.sizing import (LIMIT_SLIPPAGE, closing_market_sell, closing_sell,
+                                  split_shares, to_tick)
 from paperbot.indicators import swing_low
 
 ALERT_AT = dt.time(15, 58)  # still holding after this = force close is failing
 EXIT_STALE_SECONDS = 60  # an exit order still working after this is cancelled/replaced
+# force close: from this attempt, or this long after force_close_et, the closing SELL
+# goes out as a market order (limit SELLs can miss in a fast move into the close)
+MARKET_FALLBACK_ATTEMPT = 4
+MARKET_FALLBACK_AFTER = dt.timedelta(minutes=4)  # 15:51 -> 15:55 ET
 PARTIAL_MAX_ATTEMPTS = 3  # partial-profit sends per position before giving up
 
 _orphans: dict[str, int] = {}  # SYMBOL -> passes in a row with a stop but no position
@@ -240,17 +245,19 @@ def settle_partial(symbol: str, st: dict, shares: int):
 
 
 def _close_position(ib, profile, symbol, pos, st, w, now, label: str, attempts_key: str,
-                    reason: str) -> list:
+                    reason: str, market: bool = False) -> list:
     """Requests that flatten one position: cancel its working exits and entries, then
-    a marketable limit SELL (from the live bid, wider each attempt) for every share.
+    a marketable limit SELL (from the live bid, wider each attempt) for every share,
+    or a market SELL when `market` (the force close's last resort).
 
     The SELL joins the protective stop's OCA group (ocaType 2: reduce with block),
     so the stop stays live until IBKR fills the SELL and IBKR itself makes sure the
     stop and the SELL can never both fill. A stop without an OCA group (placed
     before OCA linking) is cancelled first and the runner confirms the cancel
-    before sending the SELL. [] when there is no price to send it at (retried)."""
-    quote = md.quote(ib, symbol)
-    if quote is not None:
+    before sending the SELL. [] when there is no price to send a limit at (retried)."""
+    if market:
+        price = None  # a market SELL needs no quote
+    elif (quote := md.quote(ib, symbol)) is not None:
         price = quote[0]
     else:
         timeframe = profile.timeframe if profile.timeframe != "1d" else "5m"
@@ -272,11 +279,30 @@ def _close_position(ib, profile, symbol, pos, st, w, now, label: str, attempts_k
         requests.append(CancelRequest(w.stop.order.orderId, symbol,
                                       f"{label}: stop replaced by closing order (no OCA group)"))
     st[attempts_key] = st.get(attempts_key, 0) + 1
+    text = reason.format(attempt=st[attempts_key])
+    if market:
+        log.warning("%s: %s not filled by limit SELLs; sending a market SELL (%s)",
+                    symbol, label, text)
+        requests.append(closing_market_sell(symbol, int(pos.position), text + ", market",
+                                            oca_group=oca or None))
+        return requests
     slippage = LIMIT_SLIPPAGE * min(st[attempts_key], 5)
-    requests.append(closing_sell(symbol, int(pos.position), price,
-                                 reason.format(attempt=st[attempts_key]), slippage,
+    requests.append(closing_sell(symbol, int(pos.position), price, text, slippage,
                                  oca_group=oca or None))
     return requests
+
+
+def _market_fallback(profile, st: dict, now: dt.datetime, why: str) -> bool:
+    """True when this force-close attempt should be a market SELL: from attempt
+    MARKET_FALLBACK_ATTEMPT, or (for the end-of-day close) MARKET_FALLBACK_AFTER past
+    force_close_et (profile.for_session has already moved it on an early close)."""
+    if st.get("force_attempts", 0) + 1 >= MARKET_FALLBACK_ATTEMPT:
+        return True
+    close_at = profile.time_filter.force_close_time()
+    if why != "force close" or close_at is None:
+        return False
+    late = dt.datetime.combine(now.date(), close_at, now.tzinfo) + MARKET_FALLBACK_AFTER
+    return now >= late
 
 
 def force_close(ib, profile, state, held, working, now, why: str = "force close") -> list:
@@ -295,12 +321,14 @@ def force_close(ib, profile, state, held, working, now, why: str = "force close"
         if any(age_seconds(t) < EXIT_STALE_SECONDS for t in w.exits):
             continue  # the current close attempt is still fresh
         closing = _close_position(ib, profile, symbol, pos, st, w, now, "force close",
-                                  "force_attempts", why + " (attempt {attempt})")
+                                  "force_attempts", why + " (attempt {attempt})",
+                                  market=_market_fallback(profile, st, now, why))
         requests += closing
         if closing and st["force_attempts"] == 1:
             first_attempts += 1
     if first_attempts:
-        title = "Daily Target: Closing" if why == "daily target" else "EOD Force Close"
+        title = {"daily target": "Daily Target: Closing",
+                 "carry-over": "Carry-over Close"}.get(why, "EOD Force Close")
         push(title, lambda: f"flattening {first_attempts} positions", "high")
     return requests
 

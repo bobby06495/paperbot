@@ -899,7 +899,9 @@ def handle_intent(ib: IB, guard: RiskGuard, cfg: dict, account: str,
     """Send an entry (as a bracket with its protective stop) or a closing exit."""
     runstate.refuse_if_backtest("order submission")
     open_trades = ib.reqAllOpenOrders()
-    working = sum(1 for t in open_trades if ref_role(t.order.orderRef) != "stop")
+    # entries (and any manual order) count against max_open_orders; the bot's own
+    # stops and closing SELLs never do, so a working exit cannot block an entry
+    working = sum(1 for t in open_trades if ref_role(t.order.orderRef) not in ("stop", "exit"))
     problems = guard.check(intent, working, daily, account_state(ib, account, open_trades))
     if problems:
         log.warning("BLOCKED %s: %s", intent, "; ".join(problems))

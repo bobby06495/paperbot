@@ -42,11 +42,17 @@ def api():
     return strategy, evaluate, size
 
 
+# fields added after the golden record; left out while they hold their default, so the
+# record still pins every request the pre-refactor code made
+POST_RECORD_DEFAULTS = {"market_fallback": False}
+
+
 def plain(value):
     """JSON-able form of requests, dataclasses and datetimes."""
     if dataclasses.is_dataclass(value):
-        return {"kind": type(value).__name__,
-                **{k: plain(v) for k, v in dataclasses.asdict(value).items()}}
+        fields = {k: v for k, v in dataclasses.asdict(value).items()
+                  if not (k in POST_RECORD_DEFAULTS and v == POST_RECORD_DEFAULTS[k])}
+        return {"kind": type(value).__name__, **{k: plain(v) for k, v in fields.items()}}
     if isinstance(value, dt.datetime):
         return value.isoformat()
     if isinstance(value, dict):
@@ -165,8 +171,10 @@ DECIDE = {  # name: (own-state extras or None, ib builder, now, universe)
     "force_close_oca_stop": ({}, lambda now: ts.FakeIB(9, [ts.trade(ts.REF_STOP, 5, 9, 95.0, oca="g1")],
                                                        101.0, now, quote=(100.5, 100.6)),
                              _at(15, 51, 2), []),
+    # recorded at 15:55; run at 15:54 because from 15:55 the force close is a market SELL
+    # (orders.MARKET_FALLBACK_AFTER, test_audit_fixes.py). Nothing else depends on the time.
     "force_close_stale_exit": ({}, lambda now: ts.FakeIB(9, [ts.trade(ts.REF_EXIT, 7, 9, age_s=120)], 101.0, now),
-                               _at(15, 55), []),
+                               _at(15, 54), []),
     "force_close_fresh_exit": ({}, lambda now: ts.FakeIB(9, [ts.trade(ts.REF_EXIT, 7, 9, age_s=10)], 101.0, now),
                                _at(15, 52), []),
     "after_close_protect": ({}, lambda now: ts.FakeIB(9, [], 101.0, now), _at(17, 0), []),

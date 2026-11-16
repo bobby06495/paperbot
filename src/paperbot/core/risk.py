@@ -93,7 +93,7 @@ class Limits:
     max_quantity_per_order: int
     max_order_value: float
     max_orders_per_day: int  # entries (BUYs) sent per day
-    max_open_orders: int  # working entry/exit orders; protective stops not counted
+    max_open_orders: int  # working entries + manual orders; paperbot stops and exits not counted
     max_daily_loss: float
     limit_orders_only: bool = True  # config.json; entries/exits only, protective stops are STP
     # Optional, from the "risk" section of rules.json; None = not enforced.
@@ -126,6 +126,9 @@ class OrderIntent:
     closing: bool = False  # True = SELL that reduces an existing long position
     good_till: dt.datetime | None = None  # BUY: IBKR expires it then (GTD) if still unfilled
     oca_group: str | None = None  # SELL: joins the protective stop's OCA group at IBKR
+    # closing SELL only: a force close that limit SELLs have not filled may go out as a
+    # market order even with limit_orders_only (entries are always limits)
+    market_fallback: bool = False
 
 
 @dataclass
@@ -171,10 +174,26 @@ def capital_view(limits: Limits, net_liq: float | None, buying_power: float | No
     return capped_liq, capped_bp
 
 
+def unfilled_shares(trade) -> float:
+    """Shares of a working order not yet filled: totalQuantity - filled, read from
+    orderStatus.filled (live) or the order's own `filled` (simulator)."""
+    total = float(trade.order.totalQuantity or 0)
+    status = getattr(trade, "orderStatus", None)
+    filled = getattr(status, "filled", None) if status is not None else None
+    if not isinstance(filled, (int, float)):
+        filled = getattr(trade.order, "filled", 0)
+    if not isinstance(filled, (int, float)) or filled != filled:  # NaN
+        filled = 0
+    return max(0.0, total - float(filled))
+
+
 def deployed_usd(positions, buy_trades) -> float:
     """USD tied up in long stock positions (shares x average cost) and working BUY
-    orders (remaining shares x limit). A position without a usable average cost
-    counts as infinite, so the capital cap fails closed."""
+    orders (unfilled shares x limit). A position without a usable average cost
+    counts as infinite, so the capital cap fails closed. Unfilled shares are
+    totalQuantity - filled: a partly filled BUY's filled shares are already in the
+    position, and orderStatus.remaining is 0 (ib_async default) or absent (simulator)
+    before IBKR reports it, so it cannot be trusted on its own."""
     total = 0.0
     for p in positions:
         if getattr(p.contract, "secType", "STK") != "STK" or p.position <= 0:
@@ -184,9 +203,9 @@ def deployed_usd(positions, buy_trades) -> float:
             return float("inf")
         total += p.position * cost
     for t in buy_trades:
-        status = getattr(t, "orderStatus", None)
-        remaining = getattr(status, "remaining", None) if status else None
-        quantity = remaining if remaining else t.order.totalQuantity
+        quantity = unfilled_shares(t)
+        if quantity <= 0:
+            continue
         price = getattr(t.order, "lmtPrice", None)
         if not isinstance(price, (int, float)) or not 0 < price < 1e100:
             return float("inf")
@@ -475,7 +494,8 @@ class RiskGuard:
         if not isinstance(intent.quantity, int) or intent.quantity <= 0:
             problems.append(f"invalid quantity {intent.quantity!r}")
         if intent.limit_price is None:
-            if lim.limit_orders_only:
+            fallback = intent.market_fallback and intent.closing and intent.action == "SELL"
+            if lim.limit_orders_only and not fallback:
                 problems.append("market orders not allowed (limit_orders_only)")
         elif intent.limit_price <= 0:
             problems.append(f"invalid limit price {intent.limit_price}")

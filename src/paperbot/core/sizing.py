@@ -68,6 +68,14 @@ def size_entry(symbol: str, signal: dict, limits: Limits, net_liq: float, buying
                        good_till=good_till)
 
 
+def closing_market_sell(symbol: str, quantity: int, reason: str,
+                        oca_group: str | None = None) -> OrderIntent:
+    """A market SELL that reduces a long position: the force close's last resort once
+    its marketable limits have not filled (OrderIntent.market_fallback)."""
+    return OrderIntent(symbol, "SELL", quantity, None, reason=reason, closing=True,
+                       oca_group=oca_group, market_fallback=True)
+
+
 def closing_sell(symbol: str, quantity: int, price: float, reason: str,
                  slippage: float = LIMIT_SLIPPAGE, oca_group: str | None = None) -> OrderIntent:
     """A marketable SELL limit `slippage` below `price` that reduces a long position."""

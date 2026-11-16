@@ -698,7 +698,7 @@ class Simulator:
                           oca=self._oca(request.symbol), trade_id=trade_id)
             return
         intent: OrderIntent = request
-        open_orders = sum(1 for o in self.working() if o.role != "stop")
+        open_orders = sum(1 for o in self.working() if o.role not in ("stop", "exit"))
         problems = self.guard.check(intent, open_orders, daily, self._account())
         if problems:
             self._reject(intent.symbol, intent.action, "entry" if intent.action == "BUY" else "exit",
@@ -804,7 +804,9 @@ class Simulator:
             if bar.open <= e.lmtPrice:
                 self._buy(e, bar, min(e.lmtPrice, bar.open * (1 + cost)), bar.open, start, "at open")
         for x in self._eligible("exit", symbol, start):
-            if bar.open >= x.lmtPrice:
+            if x.lmtPrice is None:  # market SELL (force-close fallback)
+                self._sell(x, bar.open * (1 - cost), bar.open, start, "market order at open")
+            elif bar.open >= x.lmtPrice:
                 self._sell(x, max(x.lmtPrice, bar.open * (1 - cost)), bar.open, start, "at open")
         self._stop(symbol, bar, start, cost, at_open=True)  # a gap through the stop
 
@@ -818,8 +820,13 @@ class Simulator:
         ambiguous = self._stop(symbol, bar, start, cost)
         # 2. exit limits reached inside the bar
         for x in ([] if ambiguous else self._eligible("exit", symbol, start)):
-            if x.status == "working" and bar.high > x.lmtPrice:
+            if x.status == "working" and x.lmtPrice is not None and bar.high > x.lmtPrice:
                 self._sell(x, x.lmtPrice, x.lmtPrice, start, "limit reached intrabar")
+        # 2b. a market SELL sent during this bar (the force-close fallback) fills within
+        #     seconds live; with no later bar to use, it fills at this bar's close
+        for x in self.working("exit", symbol):
+            if x.lmtPrice is None and x.placed_at < start + self.bar_len:
+                self._sell(x, bar.close * (1 - cost), bar.close, start, "market order at bar close")
         # 3. entry limits traded through inside the bar (its stop may then trigger)
         for e in self._eligible("entry", symbol, start):
             open_only = e.good_till is not None and start + self.bar_len > e.good_till
@@ -841,8 +848,9 @@ class Simulator:
         if bar.low > level or (at_open and bar.open > level):
             return False
         trade = self.trades[pos.trade_id]
-        ambiguous = not after_entry and not at_open and any(bar.high > x.lmtPrice for x in self.working("exit", symbol)
-                                            if x.eligible(start))
+        ambiguous = not after_entry and not at_open and any(
+            x.lmtPrice is not None and bar.high > x.lmtPrice
+            for x in self.working("exit", symbol) if x.eligible(start))
         if ambiguous:
             trade.warn("ambiguous_bar")
             self.event("ambiguous_bar", symbol=symbol, policy=self.ex["ambiguous_bar_policy"])
@@ -1034,6 +1042,10 @@ def exit_label(reason: str) -> str:
     r = (reason or "").split(" | ")[0]
     if r.startswith("force close"):
         return "force close"
+    if r.startswith("carry-over"):
+        return "carry-over close"
+    if r.startswith("daily target"):
+        return "daily target close"
     if r.startswith("partial profit"):
         return "partial profit"
     if r.startswith("exit"):

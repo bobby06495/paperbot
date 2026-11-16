@@ -71,7 +71,7 @@ Every scheduled run, including the first one of the day, runs these steps in ord
 | `rules.json → strategies.trend_join_long.risk` | `max_quantity_per_order` | 500 | Hard share cap per entry |
 | | `max_order_value` | **$30,000** | Cap on quantity × limit price per entry. **The binding size limit for the current watchlist.** |
 | | `max_orders_per_day` | 5 | Entries (BUY brackets) sent per ET day |
-| | `max_open_orders` | 2 | Working entry + exit orders. Protective stops are not counted. |
+| | `max_open_orders` | 2 | Working entry orders (and manual orders). Paperbot stops and closing SELLs are not counted, so a working exit never blocks an entry. |
 | | `max_daily_loss` | $2,000 | Halts new entries for the day when IBKR `dailyPnL` ≤ −2,000 |
 | | `max_risk_per_trade_pct` | 1.0 % | (limit − stop) × qty ≤ 1 % of NetLiquidation |
 | | `max_position_size_pct_of_portfolio` | 10 % | qty × limit ≤ 10 % of NetLiquidation |
@@ -267,7 +267,7 @@ Fill: 1 @ **189.35** at 10:05:04. IBKR activates the child stop.
 | Position size | qty × limit ≤ 10 % NLV | Every BUY |
 | Concurrency | held longs ∪ working-BUY symbols < 5 (includes manual positions) | Scan pre-check and every BUY |
 | Daily entry count | `orders_today` < 5 | Every BUY |
-| Working orders | non-stop open orders < 2 | Every BUY |
+| Working orders | open entry orders < 2 | Every BUY |
 | Paper-only | port ∈ {4002, 7497} and a single `D…` account | Every connect |
 | **Max drawdown (multi-day)** | Each pass stores today's IBKR `dailyPnL` in `logs/drawdown_state.json` (last value per ET day). When the cumulative P&L falls **$6,000** (`max_drawdown_usd`) below its peak the breaker trips: entries blocked and working entries/exits cancelled, **until `paperbot-bot --reset-drawdown`**. Read fail closed. | Every pass and every BUY |
 | **Buying power** | IBKR `BuyingPower` (account-value stream), converted to USD like NetLiquidation. Sizing caps qty to it; the guard rejects a BUY whose value exceeds it; unknown → entries blocked. | Scan pre-check, sizing and every BUY |
@@ -299,7 +299,7 @@ Every Paperbot order carries an `orderRef`. The bot only ever reads, modifies or
 |---|---|---|
 | `paperbot:entry` | BUY LMT, DAY (bracket parent) | Entry signal |
 | `paperbot:stop` | SELL STP, **GTC** (bracket child, or standalone) | Bracket, or stop reconciliation |
-| `paperbot:exit` | SELL LMT, DAY | Partial profit or force close |
+| `paperbot:exit` | SELL LMT (MKT for the force-close fallback), DAY | Partial profit, force close or carry-over close |
 
 ### 4.2 What a new pass does to orders from earlier passes
 
@@ -368,9 +368,9 @@ There is **no profit target** that closes the whole position. Winners stay open 
 **What one force-close pass does, per owned position:**
 1. From 15:58 on: ALERT "still open".
 2. If an exit order is younger than 60 s → leave it working and move on.
-3. Read the live bid. No valid quote → fall back to the last 5-min close (ALERT); no bars either → ALERT and retry next pass.
+3. Read the live bid. No valid quote → fall back to the last 5-min close (ALERT); no bars either → ALERT and retry next pass. A market SELL (step 5) needs no price.
 4. Cancel every working exit and entry. **The protective stop is kept**: it carries its own OCA group. Only a stop placed before 2026-10-20 (no OCA group) is cancelled here. Each cancel is confirmed, and if any is unconfirmed, step 5 is skipped for that symbol.
-5. `force_attempts += 1`. Send `SELL <all shares held> LMT round(bid × (1 − 0.002 × min(attempts, 5)), 2) DAY` **in the stop's OCA group** (ocaType 2, reduce with block): if the SELL fills, IBKR cancels or shrinks the stop; if the stop fills first, IBKR shrinks the SELL.
+5. `force_attempts += 1`. Send `SELL <all shares held> LMT round(bid × (1 − 0.002 × min(attempts, 5)), 2) DAY` **in the stop's OCA group** (ocaType 2, reduce with block): if the SELL fills, IBKR cancels or shrinks the stop; if the stop fills first, IBKR shrinks the SELL. **From attempt 4, or from 15:55 (force_close_et + 4 min, moved earlier on an early close), the SELL is a market order** in the same OCA group (`market_fallback`: the only market order the risk guard allows under `limit_orders_only`; entries stay limits).
 6. On the first attempt of the day, push **"EOD Force Close — flattening N positions"** (high priority).
 7. Scheduled mode only: after each pass, if no owned position remains, the run disconnects.
 
@@ -381,8 +381,7 @@ There is **no profit target** that closes the whole position. Winners stay open 
 | 1 | 15:51 | 15:51 | 0.2 % |
 | 2 | 15:52 | 15:52 | 0.4 % |
 | 3 | 15:53 | 15:53 | 0.6 % |
-| 4 | 15:54 | 15:54 | 0.8 % |
-| 5+ | 15:55 → 15:59 | 15:55 → 15:59 | 1.0 % (cap) |
+| 4+ | 15:54 → 15:59 | 15:54 → 15:59 | **market order** |
 
 **Outcome B for the §2.4 NVDA position:** at 15:51:00 the live bid is 199.80. The 196.40 stop stays working; the bot sends `SELL 1 NVDA LMT round(199.80 × 0.998, 2) = 199.40 DAY` in the stop's OCA group. It fills at 199.78 and IBKR cancels the stop. The 15:51:30 pass finds no owned positions and the run ends. The 16:00 run pushes `EXIT NVDA @ $199.78, P&L +$8.43` (≈ +$10.43 gross − ≈ $2.00 commission). R = (199.78 − 189.35) ÷ 5.80 = **+1.80R**.
 
@@ -391,7 +390,7 @@ There is **no profit target** that closes the whole position. Winners stay open 
 Paperbot is **flat-by-design**. It never intends to hold overnight and never opens a position after 15:30. If the force close does not fill by 16:00:
 - every pass at or after 15:58 sends an ALERT, and after the close the bot sends `ALERT <SYM> still open after the close; protective stop kept at IBKR`,
 - the post-close pass first waits until IBKR confirms the DAY force-close SELL dead. The OCA-linked stop was never cancelled, so the reconcile only resizes it to the shares still held. A pre-OCA stop that force close cancelled is **re-placed as a GTC stop** (with an ALERT) at the strategy's last stop price,
-- next morning the position is protected by that GTC stop, managed from 09:35 (breakeven/trail), and force-closed again from 15:51.
+- next morning the position is protected by that GTC stop and, from **09:35 ET** (open + 5 min), closed by the **carry-over close**: the same closing SELL as the force close (`carry-over (attempt N)`, limit then market from attempt 4), with no breakeven, trail or partial profit for it. Push **"Carry-over Close"** and an ALERT. Positions opened today are unaffected; a position with no recorded open date is left to the normal flow.
 
 Stops are held on IBKR's servers, so a position stays protected even if the PC, Gateway or bot is down.
 

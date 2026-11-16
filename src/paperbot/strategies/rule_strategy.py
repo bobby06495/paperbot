@@ -229,11 +229,16 @@ def decide(ib: IB, account: str, target_hit: bool = False) -> list:
     session = day.is_open(now)
     target_close = session and target_hit and profile.holding == "intraday"
     force_close = target_close or (session and close_at is not None and now.time() >= close_at)
+    # an intraday position still held from an earlier day (missed force close) is
+    # flattened from CARRY_OVER_AFTER past the open; it gets no stop raise, partial or
+    # exit signal, and the rest of the book carries on normally
+    carry = {} if force_close or not session else _carried_over(profile, state, held, now, day)
+    today = {s: p for s, p in held.items() if s not in carry}
     bars: dict[str, list] = {}
     if session and not force_close and profile.manage:
         bars = {s: md.rth_bars(ib, s, now, profile.timeframe)
-                for s in held if s in state["positions"]}
-        orders.raise_stops(profile, state, held, working, bars)
+                for s in today if s in state["positions"]}
+        orders.raise_stops(profile, state, today, working, bars)
 
     requests = orders.cancel_orphan_stops(held, working)
     if session and now >= tf.entry_cutoff(now):
@@ -248,14 +253,17 @@ def decide(ib: IB, account: str, target_hit: bool = False) -> list:
                                                    if s not in closed}, working)
         requests += closing
     else:
-        exits = orders.signal_exits(ib, profile, state, held, working, now) if session else []
-        # symbols being closed by an exit signal get no new stop next to their SELL
+        exits = orders.signal_exits(ib, profile, state, today, working, now) if session else []
+        if carry:
+            exits += orders.force_close(ib, profile, state, carry, working, now, "carry-over")
+        # symbols being closed by an exit signal or carry-over close get no new stop
+        # next to their SELL
         closed = {r.symbol for r in exits if isinstance(r, OrderIntent)}
         requests += orders.reconcile_stops(state, {s: p for s, p in held.items()
                                                    if s not in closed}, working)
         requests += exits
     if session and not force_close:
-        requests += orders.partial_profits(ib, profile, state, held, working, bars)
+        requests += orders.partial_profits(ib, profile, state, today, working, bars)
         if tf.in_entry_window(now) and not target_hit:
             requests += _find_entries(ib, account, profile, state, held, working, now)
     elif not session and profile.holding == "intraday":
@@ -272,6 +280,32 @@ def decide(ib: IB, account: str, target_hit: bool = False) -> list:
     _save_state(state)
     md.release_quotes(ib, set(held) | set(working))
     return orders.dedupe_cancels(requests)
+
+
+CARRY_OVER_AFTER = dt.timedelta(minutes=5)  # 09:35 ET: after the opening auction
+
+
+def _carried_over(profile, state: dict, held: dict, now: dt.datetime,
+                  day: market_calendar.Session) -> dict:
+    """Positions an intraday strategy owns that were opened before today (the force
+    close missed them, e.g. the PC was down), once CARRY_OVER_AFTER past the open.
+    Positions without a known open date are left to the normal flow."""
+    if profile.holding != "intraday" or day.open is None:
+        return {}
+    start = dt.datetime.combine(day.day, day.open, ET) + CARRY_OVER_AFTER
+    if now.astimezone(ET) < start:
+        return {}
+    carry = {}
+    for symbol, pos in held.items():
+        st = state["positions"].get(symbol)
+        opened = orders._opened(state, symbol, st) if st is not None else None
+        if opened is not None and opened < day.day:
+            carry[symbol] = pos
+    if carry:
+        warn_once(f"carry-over:{day.day}", logging.ERROR,
+                  "ALERT %s held from an earlier day by an intraday strategy; closing it now",
+                  ", ".join(sorted(carry)))
+    return carry
 
 
 def _note_session(day: market_calendar.Session):
