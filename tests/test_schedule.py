@@ -206,7 +206,10 @@ class SetupMainTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         logs = Path(self.tmp.name)
+        venv_py = logs / "python.exe"  # main() stops without a venv; a clean checkout has none
+        venv_py.touch()
         self.patches = [mock.patch.object(setup, "LOGS", logs),
+                        mock.patch.object(setup, "VENV_PY", venv_py),
                         mock.patch.object(setup, "STATE_FILE", logs / "schedule_state.json"),
                         mock.patch.object(setup, "POWER_BACKUP", logs / "power_backup.json"),
                         mock.patch("builtins.print")]

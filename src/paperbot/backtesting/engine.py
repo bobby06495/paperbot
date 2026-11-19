@@ -64,7 +64,7 @@ from paperbot.core import risk as core_risk
 from paperbot.core import sizing as core_sizing
 from paperbot.core.common import RTH_CLOSE, RTH_OPEN
 from paperbot.core.risk import (AccountState, CancelRequest, OrderIntent, RiskGuard, StopUpdate,
-                                round_trip_commission)
+                                deployed_usd, round_trip_commission)
 from paperbot.market import market_calendar
 from paperbot.market import universe as index_universe
 from paperbot.runtime import runstate
@@ -294,6 +294,47 @@ class _CaptureHandler(logging.Handler):
             self.dropped += 1
 
 
+_SKIP = re.compile(r"^signal (\S+) skipped: (.*)$")
+
+
+def skip_category(text: str) -> str:
+    """A stable reason class for an entry the strategy dropped after its signal passed
+    (core/sizing.size_entry, rule_strategy._find_entries log lines)."""
+    if text.startswith("commission "):
+        return "commission > max % of trade risk R"
+    if text.startswith("1 share at"):
+        return "below 1 share (order caps / buying power)"
+    if text.startswith("no live quote"):
+        return "no live quote"
+    return text[:60]
+
+
+class _SkipHandler(logging.Handler):
+    """Turns the strategy's "signal X skipped: ..." and "fully deployed" log lines into
+    backtest telemetry (funnel counts and one entry_skipped event per symbol, reason and
+    day). Read-only: it never changes what the strategy does."""
+
+    def __init__(self, sim):
+        super().__init__(logging.INFO)
+        self.sim, self.seen = sim, set()
+
+    def emit(self, record):
+        text = record.getMessage()
+        match = _SKIP.match(text)
+        if match:
+            symbol, reason = match.group(1), skip_category(match.group(2))
+        elif "fully deployed; entry scan skipped" in text:
+            symbol, reason = "*", "capital_usd fully deployed"
+        else:
+            return
+        sim = self.sim
+        sim.funnel[f"skipped: {reason}"] = sim.funnel.get(f"skipped: {reason}", 0) + 1
+        key = (symbol, reason, sim.now.date())
+        if key not in self.seen:
+            self.seen.add(key)
+            sim.event("entry_skipped", symbol=symbol, reason=reason, detail=text[:200])
+
+
 # ---------------------------------------------------------------- the simulator
 
 class Simulator:
@@ -386,7 +427,12 @@ class Simulator:
     def _account(self) -> AccountState:
         longs = {s: float(p.qty) for s, p in self.positions.items() if p.qty > 0}
         buys = {o.symbol for o in self.working("entry")}
-        return AccountState(self._equity(), longs, buys, self.buying_power())
+        # capital_usd cap: long positions at cost + unfilled working BUYs, as live
+        # (core/engine.account_state); SimOrder carries orderStatus.filled and lmtPrice
+        deployed = (deployed_usd(self.ib.positions(SIM_ACCOUNT),
+                                 [o for o in self.working() if o.action == "BUY"])
+                    if self.profile.limits.capital_usd is not None else 0.0)
+        return AccountState(self._equity(), longs, buys, self.buying_power(), deployed)
 
     # ------------------------------------------------------------ what decide() sees
     def history(self, symbol: str, duration: str, size: str, rth: bool) -> list:
@@ -439,6 +485,8 @@ class Simulator:
         strat_log.propagate = False
         strat_log.setLevel(logging.INFO)
         strat_log.addHandler(self.capture)
+        skips = _SkipHandler(self)
+        strat_log.addHandler(skips)
         original_evaluate = rule_strategy.evaluate
 
         def evaluate(ib, symbol, profile, now):
@@ -492,6 +540,7 @@ class Simulator:
                 core_orders._orphans.clear()
                 rule_strategy._profile = saved_profile
                 strat_log.removeHandler(self.capture)
+                strat_log.removeHandler(skips)
 
     # ------------------------------------------------------------ the run
     def plan(self, days: list[dt.date]) -> dict[str, set]:
@@ -662,7 +711,9 @@ class Simulator:
                     self._cancel(o, f"halt: {self.guard.halt_reason}")
             self.event("halt", reason=self.guard.halt_reason)
         try:
-            requests = rule_strategy.decide(self.ib, SIM_ACCOUNT)
+            # the latched daily profit target, as the live runner passes it (core/engine.py)
+            requests = rule_strategy.decide(self.ib, SIM_ACCOUNT,
+                                            target_hit=self.guard.target_hit is True)
         except Exception as e:  # noqa: BLE001 - the live runner records a failed pass and continues
             self.warn(f"{when:%Y-%m-%d %H:%M} strategy pass failed: {e!r}")
             return

@@ -76,6 +76,7 @@ from paperbot.reporting.notify import AlertHandler, notify
 from paperbot.runtime import runstate
 from paperbot.core import broker, clock
 from paperbot.core import market_data as md
+from paperbot.core import orders as core_orders
 from paperbot.core import profile as profiles
 from paperbot.core import selector
 from paperbot.core.account import buying_power_usd, daily_pnl, net_liquidation_usd
@@ -505,7 +506,7 @@ def one_pass(ib: IB, guard: RiskGuard, cfg: dict, account: str, pnl, submit: boo
     daily = daily_pnl(ib, account, pnl)  # 0.0 when provably flat today; None blocks entries
     update_guard(ib, guard, daily)
     notify_fills_safely(ib, account)
-    if day_done(guard):
+    if day_done(guard, ib):
         log_day_done(guard)
         after_pass(ib, account, SOURCE, submit)
         return day_orders_confirmed
@@ -805,10 +806,15 @@ def account_state(ib: IB, account: str, open_trades: list[Trade]) -> AccountStat
     return AccountState(net_liq, longs, buys, buying_power_usd(ib, account), deployed)
 
 
-def day_done(guard: RiskGuard) -> bool:
-    """The daily profit target was reached today and the strategy owns no position any
-    more: nothing left to do until the next ET day."""
-    return target_hit(guard) and not strategy.load_state()["positions"]
+def day_done(guard: RiskGuard, ib: IB) -> bool:
+    """The daily profit target was reached today and the strategy owns nothing any more,
+    by its own state AND at IBKR: no working entry, stop or exit with this strategy's
+    orderRefs (what decide() adopts from). Until both agree, decide() keeps running so
+    stops are reconciled and fills are adopted; a stale or reset state file alone can
+    never end the day."""
+    if not target_hit(guard) or strategy.load_state()["positions"]:
+        return False
+    return not core_orders.working_orders(ib, strategy.load_profile().refs)
 
 
 def target_hit(guard: RiskGuard) -> bool:

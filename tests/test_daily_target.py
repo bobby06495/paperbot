@@ -128,6 +128,14 @@ class ConfigTest(unittest.TestCase):
                 with self.subTest(key=key, value=bad), self.assertRaises(ConfigError):
                     self.load(**{key: bad})
 
+    def test_rules_json_is_the_only_rules_file_in_config(self):
+        """One authoritative configuration: alternative rule files live in config/archive
+        (not loaded), never next to rules.json where they can be mistaken for it."""
+        from paperbot import paths
+        self.assertEqual(paths.RULES_FILE.name, "rules.json")
+        self.assertEqual(sorted(p.name for p in paths.CONFIG_DIR.glob("rules*.json")),
+                         ["rules.json"])
+
     def test_live_rules_use_the_5000_account_and_100_target(self):
         from paperbot.core import profile as profiles
         for key in profiles.strategy_keys():
@@ -135,6 +143,7 @@ class ConfigTest(unittest.TestCase):
                 limits = profiles.load(key).limits
                 self.assertEqual(limits.capital_usd, 5000.0)
                 self.assertEqual(limits.daily_profit_target_usd, 100.0)
+                self.assertEqual(limits.max_daily_loss, 50.0)
 
 
 class CapitalCapTest(unittest.TestCase):
@@ -272,14 +281,70 @@ class EngineTargetTest(unittest.TestCase):
             push.assert_called_once()
             self.assertEqual(push.call_args.args[0], "Daily Target Reached")
 
+    REFS = ("paperbot:entry", "paperbot:stop", "paperbot:exit")
+
+    def day_done(self, guard, trades=(), positions=None):
+        ib = NS(openTrades=lambda: list(trades))
+        with mock.patch.object(strategy, "load_state",
+                               return_value={"positions": positions or {}}), \
+                mock.patch.object(strategy, "load_profile", return_value=NS(refs=self.REFS)):
+            return bot.day_done(guard, ib)
+
     def test_day_done_needs_the_target_and_no_owned_position(self):
         guard = NS(target_hit=True)
-        with mock.patch.object(strategy, "load_state", return_value={"positions": {}}):
-            self.assertTrue(bot.day_done(guard))
-            self.assertFalse(bot.day_done(NS(target_hit=False)))
-            self.assertFalse(bot.day_done(mock.MagicMock()))  # only a real True counts
-        with mock.patch.object(strategy, "load_state", return_value={"positions": {"AAPL": {}}}):
-            self.assertFalse(bot.day_done(guard))
+        self.assertTrue(self.day_done(guard))
+        self.assertFalse(self.day_done(NS(target_hit=False)))
+        self.assertFalse(self.day_done(mock.MagicMock()))  # only a real True counts
+        self.assertFalse(self.day_done(guard, positions={"AAPL": {}}))
+
+    def test_stale_state_with_a_working_stop_at_ibkr_is_not_done(self):
+        """State file reset/empty, but IBKR still has this strategy's stop: keep running
+        decide() so it re-adopts the position (orders.adopt_and_forget)."""
+        self.assertFalse(self.day_done(NS(target_hit=True), [trade(REF_STOP, 1, 10, 95.0)]))
+
+    def test_pending_entry_or_exit_at_ibkr_is_not_done(self):
+        for ref in ("paperbot:entry", "paperbot:exit"):
+            self.assertFalse(self.day_done(NS(target_hit=True), [trade(ref, 1, 10)]), ref)
+
+    def test_finished_or_foreign_orders_do_not_keep_the_day_open(self):
+        done = trade(REF_STOP, 1, 10, 95.0)
+        done.isDone = lambda: True
+        manual = trade("", 2, 10)  # not a paperbot order
+        other = trade("paperbot:macro_swing_etf:stop", 3, 10, 50.0)  # another strategy's
+        self.assertTrue(self.day_done(NS(target_hit=True), [done, manual, other]))
+
+    def test_unreadable_broker_state_never_counts_as_done(self):
+        """Disconnected / API error: the check raises (the pass fails and is retried)
+        instead of declaring the day done."""
+        def broken():
+            raise ConnectionError("not connected")
+        with mock.patch.object(strategy, "load_state", return_value={"positions": {}}), \
+                mock.patch.object(strategy, "load_profile", return_value=NS(refs=self.REFS)):
+            with self.assertRaises(ConnectionError):
+                bot.day_done(NS(target_hit=True), NS(openTrades=broken))
+
+    def test_after_a_restart_the_latched_target_still_waits_for_ibkr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            RiskGuard(LIMITS, Path(tmp) / "s.json").update_daily_pnl(150.0)
+            restarted = RiskGuard(LIMITS, Path(tmp) / "s.json")
+            self.assertTrue(restarted.target_hit)
+            self.assertFalse(self.day_done(restarted, [trade(REF_STOP, 1, 10, 95.0)]))
+            self.assertTrue(self.day_done(restarted))
+
+    def test_one_pass_keeps_deciding_until_ibkr_is_flat(self):
+        """Live runner: target latched, empty state, a working stop -> decide() runs."""
+        ib = NS(openTrades=lambda: [trade(REF_STOP, 1, 10, 95.0)])
+        guard = NS(target_hit=True)
+        with mock.patch.object(bot, "daily_pnl", return_value=150.0), \
+                mock.patch.object(bot, "update_guard"), \
+                mock.patch.object(bot, "notify_fills_safely"), \
+                mock.patch.object(bot, "after_pass"), \
+                mock.patch.object(bot, "post_close", return_value=False), \
+                mock.patch.object(strategy, "load_state", return_value={"positions": {}}), \
+                mock.patch.object(strategy, "load_profile", return_value=NS(refs=self.REFS)), \
+                mock.patch.object(strategy, "decide", return_value=[]) as decide:
+            bot.one_pass(ib, guard, {}, "DU1", None, submit=False)
+        decide.assert_called_once()
 
 
 @unittest.skipUnless(os.name == "nt", "Windows power API")

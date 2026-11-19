@@ -310,12 +310,43 @@ class RunFlowTest(unittest.TestCase):
         self.assertEqual(self.one_pass.call_count, 2)  # first pass + one re-pricing pass
         self.sleep_until.assert_not_called()
 
-    def test_target_hit_and_flat_skips_the_run_before_connecting(self):
-        with mock.patch("paperbot.core.engine.log_day_done") as done:
-            self.assertEqual(self.run_at(at(19, 11, 5), target=True), 0)
-        done.assert_called_once()
+    def test_target_hit_and_flat_still_connects_to_confirm_with_ibkr(self):
+        """The local state alone never ends the day: the run connects and one_pass asks
+        IBKR (bot.day_done(guard, ib)) whether any of the strategy's orders still work."""
+        self.run_at(at(19, 11, 5), target=True, holds=False)
+        self.ib_cls.assert_called_once()
+        self.one_pass.assert_called_once()
+
+    # ------------------------------------------------ F4: IBKR reports an earlier close
+
+    def run_with_ibkr_close(self, when, holds=True):
+        """The calendar says a regular Monday; IBKR (after connecting) says 09:30-13:00."""
+        from paperbot.market import market_calendar as mc
+
+        def ibkr_says_1300(ib, now=None):
+            mc.apply_ibkr_hours(when.date(), (dt.time(9, 30), dt.time(13, 0)))
+        self.addCleanup(mc._ibkr.pop, when.date(), None)
+        with mock.patch("paperbot.core.engine.check_market_hours", side_effect=ibkr_says_1300):
+            return self.run_at(when, holds=holds)
+
+    def test_ibkr_earlier_close_in_the_shifted_force_close_window_flattens(self):
+        """12:55: the force close moves 15:51 -> 12:51, so the re-gated run is a force
+        close: it passes, and keeps re-pricing while positions are held."""
+        self.assertEqual(self.run_with_ibkr_close(at(19, 12, 55), holds=[True, False]), 0)
+        self.assertEqual(self.one_pass.call_count, 2)  # first pass + one re-pricing pass
+
+    def test_ibkr_earlier_close_post_close_window_still_protects(self):
+        """13:05: the post-close window of the new 13:00 close: DAY orders are awaited
+        and a protect pass runs, as on a calendar early close."""
+        self.run_with_ibkr_close(at(19, 13, 5))
+        self.await_done.assert_called_once()
+        self.one_pass.assert_called_once()
+
+    def test_ibkr_earlier_close_after_the_window_exits_like_a_calendar_early_close(self):
+        """13:15: past 13:10 the run ends, exactly as the pre-connect gate does on a
+        calendar early close; positions keep their protective stops at IBKR."""
+        self.assertEqual(self.run_with_ibkr_close(at(19, 13, 15)), 0)
         self.one_pass.assert_not_called()
-        self.ib_cls.assert_not_called()  # never connected
 
     def test_target_not_hit_runs_normally(self):
         self.run_at(at(19, 11, 0), target=False)

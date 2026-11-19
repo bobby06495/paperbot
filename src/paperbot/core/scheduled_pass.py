@@ -233,7 +233,7 @@ def one_pass(ib, guard, cfg: dict, account: str, pnl, submit: bool) -> int:
     bot.update_guard(ib, guard, daily)  # loss halt / daily profit target
 
     bot.notify_fills_safely(ib, account)  # BUY/STOP/PARTIAL/EXIT since the last run
-    if bot.day_done(guard):
+    if bot.day_done(guard, ib):
         bot.log_day_done(guard)
         bot.after_pass(ib, account, "cycle.py", submit)
         return 0
@@ -305,9 +305,8 @@ def run(gate: str, submit: bool) -> int:
     guard = RiskGuard(profile.limits, bot.RISK_STATE,
                       drawdown_path=bot.DRAWDOWN_STATE)  # fails closed
     strategy.load_state()  # fails closed before connecting
-    if bot.day_done(guard):  # target reached and flat: nothing to do until tomorrow (ET)
-        bot.log_day_done(guard)
-        return 0
+    # no "target reached and flat" exit here: that needs IBKR's view of the working
+    # orders, so it is decided after connecting (one_pass -> bot.day_done(guard, ib))
     bot.preflight(bot.connection_settings(cfg), profile, guard, cfg)
     runstate.claim_pid()
     from paperbot.system import procs
