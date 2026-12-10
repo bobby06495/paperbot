@@ -244,8 +244,59 @@ def load_portfolio_config(rules: dict, rules_name: str = "rules.json") -> Portfo
         if mode == "shared_portfolio" and not section.get("research_only", False):
             raise ConfigError(f"strategy_selection.mode shared_portfolio is research-only: "
                               f"strategies.{name} must set research_only true")
+    resolve_research_risk(rules, rules_name)  # inheritance conflicts fail here, before any run
     return PortfolioConfig(**values, mode=mode, enabled_strategies=lists["enabled_strategies"],
                            benchmark_strategies=lists["benchmark_strategies"])
+
+
+# ---------------------------------------------------------------- research inheritance
+
+# risk-section key of a research_only strategy <- its source in the top-level portfolio
+# section. Precedence (offline research only): the portfolio is authoritative. A key the
+# strategy leaves out is inherited; a key it repeats must be EQUAL, otherwise ConfigError
+# (a conflict is rejected, never silently overridden). Live-eligible strategies are not
+# touched (their own risk sections stay the only source, as the live bot reads them).
+INHERITED_RISK = {"capital_usd": "capital_usd", "daily_profit_target_usd": "daily_profit_target_usd",
+                  "max_daily_loss": "max_daily_loss_usd"}
+INHERITED_COSTS = ("commission_per_share", "commission_min_usd", "commission_max_pct_of_value",
+                   "fees_per_share")
+
+
+def resolve_research_risk(rules: dict, rules_name: str = "rules.json") -> dict:
+    """A deep copy of rules in which every research_only strategy's capital, daily profit
+    target, daily loss limit and cost model come from rules["portfolio"]. The strategy's
+    exit_slippage_bps (its modelled exit cost) inherits half_spread_bps + slippage_bps, the
+    same total the simulator applies to an exit fill, so nothing is counted twice.
+    Unchanged copy when there is no portfolio section."""
+    import copy
+    out = copy.deepcopy(rules)
+    port = rules.get("portfolio")
+    if not isinstance(port, dict):
+        return out
+    pcosts = {**TransactionCosts().__dict__, **(port.get("costs") or {})}
+    for key, section in (out.get("strategies") or {}).items():
+        if not (isinstance(section, dict) and section.get("research_only") is True):
+            continue
+        risk = section.setdefault("risk", {})
+        wanted = {k: port[src] for k, src in INHERITED_RISK.items() if src in port}
+        for k, v in wanted.items():
+            if k in risk and risk[k] is not None and float(risk[k]) != float(v):
+                raise ConfigError(f"{rules_name} strategies.{key}.risk.{k} {risk[k]!r} conflicts with "
+                                  f"portfolio.{INHERITED_RISK[k]} {v!r}: remove it from the strategy "
+                                  "(inherited) or make the values equal")
+            risk[k] = v
+        costs = dict(risk.get("costs") or {})
+        want_costs = {k: pcosts[k] for k in INHERITED_COSTS}
+        want_costs["exit_slippage_bps"] = pcosts["half_spread_bps"] + pcosts["slippage_bps"]
+        for k, v in want_costs.items():
+            if k in costs and float(costs[k]) != float(v):
+                raise ConfigError(f"{rules_name} strategies.{key}.risk.costs.{k} {costs[k]!r} conflicts "
+                                  f"with the portfolio cost model ({v!r}"
+                                  + (", = half_spread_bps + slippage_bps" if k == "exit_slippage_bps" else "")
+                                  + "): remove it from the strategy (inherited) or make the values equal")
+            costs[k] = v
+        risk["costs"] = costs
+    return out
 
 
 # ---------------------------------------------------------------- the controller

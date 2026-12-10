@@ -166,7 +166,8 @@ def _role(rules, key, block_type):
 
 
 def variant_rules(rules: dict, job: dict) -> dict:
-    r = copy.deepcopy(rules)
+    from paperbot.core.portfolio import resolve_research_risk
+    r = resolve_research_risk(rules)  # research strategies take capital/limits/costs from portfolio
     key, ch = job["strategy"], job["change"]
     if ch:
         if ch[0] == "remove":
@@ -339,19 +340,39 @@ def risk_crosscheck(run_dir: Path, rules: dict, key: str) -> dict:
 
 
 def budget_crosscheck(run_dir: Path, rules: dict, key: str) -> dict:
-    """day-trader-skill trader-budget share formula vs. the shares Paperbot bought."""
-    from paperbot.research.analytics import _f
+    """day-trader-skill trader-budget share formula vs. the shares Paperbot bought, on the
+    DECISION-TIME inputs the bot sized with: the entry order's limit price and the account
+    min(equity at the signal, capital_usd), where equity at the signal = start-of-day equity
+    + net P&L of that day's trades closed before it (open positions are not counted). (The fill price is not a sizing input: a gap fill
+    at or below the stop would make the formula return 0 shares; those are counted apart.)"""
+    from paperbot.research.analytics import _f, read_csv
     from paperbot.research.skill_adapters import budget
     risk = rules["strategies"][key]["risk"]
     cap = risk["capital_usd"]
-    over, n = 0, 0
-    for t in _trades(run_dir):
-        entry, stop, qty = _f(t["entry_price"]), _f(t["initial_stop"]), int(_f(t["quantity"]))
-        limit = budget.shares(entry, stop, cap, cap * (risk.get("max_risk_per_trade_pct") or 100) / 100,
-                              risk.get("max_position_size_pct_of_portfolio") or 100, risk["max_order_value"])
+    orders = {o["order_id"]: o for o in read_csv(run_dir / "orders.csv")}
+    equity = {r["date"]: _f(r["start_equity"]) for r in read_csv(run_dir / "daily_performance.csv")}
+    over, n, gaps, max_ratio = 0, 0, 0, 0.0
+    trades = _trades(run_dir)
+    for t in trades:
+        stop, qty = _f(t["initial_stop"]), int(_f(t["quantity"]))
+        limit_price = _f(orders.get(t["order_ids"].split(";")[0], {}).get("limit_price"), None)
+        if not limit_price:
+            continue
+        day = t["entry_time_et"][:10]
+        # the equity the bot sized on: start of day + trades already closed before the signal
+        realized = sum(_f(x["net_pnl"]) for x in trades
+                       if x["exit_time_et"][:10] == day and x["exit_time_et"] < t["signal_time_et"])
+        account = min(equity.get(day, cap) + realized, cap)
+        max_loss = account * (risk.get("max_risk_per_trade_pct") or 100) / 100
+        allowed = budget.shares(limit_price, stop, account, max_loss,
+                                risk.get("max_position_size_pct_of_portfolio") or 100,
+                                risk["max_order_value"])
         n += 1
-        over += qty > limit + 1  # +1 share: the fill price vs. the limit the bot sized at
-    return {"trades": n, "paperbot_above_budget_formula": over}
+        over += qty > allowed
+        gaps += _f(t["entry_price"]) <= stop
+        max_ratio = max(max_ratio, qty * (limit_price - stop) / max_loss)
+    return {"trades": n, "paperbot_above_budget_formula": over,
+            "max_planned_risk_vs_cap": round(max_ratio, 3), "gap_fills_at_or_below_stop": gaps}
 
 
 def scanner_tags(run_dir: Path, provider) -> dict:

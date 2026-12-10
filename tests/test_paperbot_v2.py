@@ -44,6 +44,18 @@ def rules() -> dict:
     return json.loads(paths.RULES_FILE.read_text(encoding="utf-8"))
 
 
+def inheriting_rules() -> dict:
+    """rules.json with the research strategies' duplicated portfolio keys removed, so they
+    inherit capital, limits and costs from the portfolio section."""
+    r = rules()
+    for key in RESEARCH:
+        risk = r["strategies"][key]["risk"]
+        for k in ("capital_usd", "daily_profit_target_usd", "max_daily_loss"):
+            risk.pop(k)
+        risk.pop("costs")
+    return r
+
+
 def bar(o, h, lo, c, v=1000, date=None):
     return NS(open=o, high=h, low=lo, close=c, volume=v, date=date)
 
@@ -157,7 +169,7 @@ class ConfigValidationTest(unittest.TestCase):
         self.bad("research-only", shared_with_live)
 
     def test_changing_capital_needs_no_code(self):
-        r = rules()
+        r = inheriting_rules()  # research strategies leave capital/limits/costs to the portfolio
         r["portfolio"]["capital_usd"], r["portfolio"]["daily_profit_target_usd"] = 8000, 150
         c = load_portfolio_config(r)
         self.assertEqual((c.capital_usd, c.daily_profit_target_usd), (8000.0, 150.0))
@@ -493,7 +505,7 @@ class CorrectionFixesTest(unittest.TestCase):
 
     def test_research_config_follows_rules_json_portfolio(self):
         from paperbot.research import harness
-        r = rules()
+        r = inheriting_rules()
         r["portfolio"]["capital_usd"] = 8000.0
         r["portfolio"]["costs"]["slippage_bps"] = 3.0
         c = harness.research_config(r, 2)
@@ -559,6 +571,82 @@ class NetRewardRiskTest(unittest.TestCase):
             path.write_text(json.dumps(r), encoding="utf-8")
             with self.assertRaisesRegex(ConfigError, "net_reward_risk_basis must be one of"):
                 profiles.load("vwap_momentum", path, LIMITS)
+
+
+class DefectClosureTest(unittest.TestCase):
+    """Final defect closure (docs/STRATEGY_CORRECTION_REPORT.md section 10)."""
+
+    def test_portfolio_precedence_inherits_increase_and_decrease(self):
+        from paperbot.core.portfolio import resolve_research_risk
+        from paperbot.research import harness
+        for cap, target, loss, slip in ((10000.0, 200.0, 100.0, 3.0), (2500.0, 50.0, 25.0, 1.0)):
+            r = inheriting_rules()
+            r["portfolio"].update(capital_usd=cap, daily_profit_target_usd=target, max_daily_loss_usd=loss)
+            r["portfolio"]["costs"]["slippage_bps"] = slip
+            load_portfolio_config(r)
+            out = resolve_research_risk(r)
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "rules.json"
+                path.write_text(json.dumps(out), encoding="utf-8")
+                for key in RESEARCH:
+                    lim = profiles.load(key, path, LIMITS).limits
+                    self.assertEqual((lim.capital_usd, lim.daily_profit_target_usd, lim.max_daily_loss),
+                                     (cap, target, loss), key)
+                    self.assertEqual(lim.costs.exit_slippage_bps, 2.0 + slip)  # half-spread + slippage
+                    self.assertEqual(lim.costs.commission_per_share, 0.005)
+                # live-eligible strategies are untouched by the portfolio section
+                self.assertEqual(profiles.load("trend_join_long", path, LIMITS).limits.capital_usd, 5000.0)
+            job = {"strategy": "vwap_momentum", "change": None, "cost": 1}
+            self.assertEqual(harness.variant_rules(r, job)["strategies"]["vwap_momentum"]["risk"]["capital_usd"], cap)
+            self.assertEqual(harness.research_config(r)["starting_capital"], cap)
+
+    def test_conflicting_values_are_rejected_not_overridden(self):
+        r = rules()  # strategies repeat 5,000; portfolio says 10,000
+        r["portfolio"]["capital_usd"] = 10000.0
+        with self.assertRaisesRegex(ConfigError, r"capital_usd 5000.0 conflicts with portfolio.capital_usd"):
+            load_portfolio_config(r)
+        r = rules()
+        r["strategies"]["momentum_pullback"]["risk"]["costs"]["exit_slippage_bps"] = 6.0
+        with self.assertRaisesRegex(ConfigError, "exit_slippage_bps 6.0 conflicts"):
+            load_portfolio_config(r)
+
+    def test_current_config_resolves_to_identical_values(self):
+        from paperbot.core.portfolio import resolve_research_risk
+        self.assertEqual(resolve_research_risk(rules()), rules())  # defaults preserved exactly
+
+    def test_planned_r_expectancy_reconciles_with_the_ledger(self):
+        from paperbot.research.analytics import r_expectancy
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "orders.csv").write_text("order_id,limit_price\n1,100.0\n2,50.0\n", encoding="utf-8")
+            trades = [  # a gap fill below its stop (engine r_multiple blank) and a winner
+                {"order_ids": "1", "initial_stop": "99.0", "quantity": "10", "net_pnl": "-30",
+                 "commission": "2", "slippage_cost": "1", "r_multiple": ""},
+                {"order_ids": "2", "initial_stop": "48.0", "quantity": "20", "net_pnl": "50",
+                 "commission": "2", "slippage_cost": "1", "r_multiple": "1.25"}]
+            out = r_expectancy(d, trades)
+        self.assertEqual(out["r_planned_trades"], 2)  # the gap loser is kept
+        self.assertAlmostEqual(out["r_expectancy_planned"], (-30 / 10 + 50 / 40) / 2)
+        dec = out["r_decomposition"]
+        self.assertAlmostEqual(dec["sum"], dec["mean_net"], places=3)
+        self.assertEqual(out["engine_r_multiple_blank"], 1)
+
+    def test_budget_crosscheck_uses_decision_time_inputs(self):
+        from paperbot.research import harness
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "orders.csv").write_text("order_id,limit_price\n1,138.53\n", encoding="utf-8")
+            (d / "daily_performance.csv").write_text("date,start_equity\n2026-08-19,5000\n",
+                                                     encoding="utf-8")
+            (d / "trades.csv").write_text(  # the MRNA gap: filled 132.54 below its 137.52 stop
+                "status,symbol,order_ids,entry_price,initial_stop,quantity,entry_time_et,net_pnl,"
+                "signal_time_et,exit_time_et\n"
+                "closed,MRNA,1,132.543,137.52,36,2026-08-19T10:00:00-04:00,-40,"
+                "2026-08-19T09:55:03-04:00,2026-08-19T10:00:00-04:00\n", encoding="utf-8")
+            out = harness.budget_crosscheck(d, rules(), "trend_join_dynamic")
+        self.assertEqual(out["paperbot_above_budget_formula"], 0)  # 36 x (138.53 - 137.52) = 36.36 <= 50
+        self.assertEqual(out["gap_fills_at_or_below_stop"], 1)
+        self.assertLessEqual(out["max_planned_risk_vs_cap"], 1.0)
 
 
 # ---------------------------------------------------------------- replay consistency

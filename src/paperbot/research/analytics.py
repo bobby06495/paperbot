@@ -143,6 +143,38 @@ def spy_regimes(provider, days: list[str]) -> dict[str, dict]:
     return out
 
 
+def r_expectancy(run_dir: Path, trades: list[dict]) -> dict:
+    """R-normalised expectancy on the PLANNED (decision-time) risk the sizing enforced:
+    R_i = qty x (entry order limit price - initial stop), always > 0. The engine's
+    r_multiple column divides by (fill price - stop) instead: it is undefined (blank) when a
+    gap fills the entry at or below the stop, so those losers drop out of any R average, and
+    a fill just above the stop gives an extreme multiple. Identity (exact, same ledger):
+    mean(net) = mean(R) x mean(r) + cov(R, r)."""
+    orders = {o["order_id"]: o for o in read_csv(run_dir / "orders.csv")}
+    pairs = []
+    for t in trades:
+        o = orders.get((t.get("order_ids") or "").split(";")[0], {})
+        lim, stop, qty = _f(o.get("limit_price"), None), _f(t["initial_stop"]), _f(t["quantity"])
+        if lim and lim > stop and qty > 0:
+            pairs.append((_f(t["net_pnl"]), qty * (lim - stop),
+                          _f(t["commission"]) + _f(t["slippage_cost"])))
+    if not pairs:
+        return {}
+    r = [n / R for n, R, _ in pairs]
+    risk = [R for _, R, _ in pairs]
+    m_r, m_risk = statistics.mean(r), statistics.mean(risk)
+    cov = statistics.mean(a * b for a, b in zip(risk, r)) - m_risk * m_r
+    return {"r_planned_trades": len(pairs), "r_expectancy_planned": round(m_r, 4),
+            "r_expectancy_planned_ci95": bootstrap_ci(r),
+            "gross_r_planned": round(statistics.mean((n + c) / R for n, R, c in pairs), 4),
+            "cost_r_planned": round(statistics.mean(c / R for _, R, c in pairs), 4),
+            "mean_planned_risk_usd": round(m_risk, 2),
+            "r_decomposition": {"mean_risk_x_mean_r": round(m_risk * m_r, 4), "cov_risk_r": round(cov, 4),
+                                "sum": round(m_risk * m_r + cov, 4),
+                                "mean_net": round(statistics.mean(n for n, _, _ in pairs), 4)},
+            "engine_r_multiple_blank": sum(1 for t in trades if t.get("r_multiple") in ("", None))}
+
+
 def analyse_run(run_dir: Path, provider=None, regimes: dict | None = None,
                 cost_split=(2.0, 2.0), target_usd: float = 100.0, loss_usd: float = 50.0) -> dict:
     """Every research metric of one run. cost_split: (half_spread_bps, slippage_bps) used
@@ -219,5 +251,6 @@ def analyse_run(run_dir: Path, provider=None, regimes: dict | None = None,
                 if r:
                     reg.setdefault(f"{dim}:{r}", []).append(_f(t["net_pnl"]))
         out["regimes"] = {k: trade_stats(v) for k, v in sorted(reg.items())}
+    out.update(r_expectancy(run_dir, trades))
     out["stage_funnel"] = metrics.get("stage_funnel")
     return out

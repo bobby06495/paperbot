@@ -51,6 +51,8 @@ trade with its 95% CI.
 
 ## 2. Diagnosis: structural quantitative weaknesses
 
+> **Superseded R figures:** the R-denominated rows in this section and in section 4 (gross R, net R, cost/R) used the fill-based R. Section 10 replaces them with the planned R the sizing enforces. The conclusions are unchanged.
+
 Source: `diagnosis.json`, computed from the existing trade ledgers and the cached 5-minute bars.
 
 | | TJ Long | TJ Dynamic | TJ Optimized | VWAP | RSM | Pullback |
@@ -303,3 +305,85 @@ The count was 792 before this step: 9 new tests, no failures, no skips added.
   shared-portfolio figures are a completed-trade replay, not a simultaneous simulation.
 - **Account size.** At USD 5,000, fixed commissions alone cost about 0.11R per trade. The strategies
   would need a gross edge above about 0.2R that none demonstrably has.
+
+---
+
+## 10. Final defect closure (four authorized items)
+
+Scope: closed. No strategy parameters, live-eligible behaviour, engine, sizing or `config/rules.json`
+changed. **No new backtests were run.** The inheritance resolves today's configuration to
+byte-identical rules (tested), so every existing run stays valid. All figures come from the existing
+dataset-A trade ledgers.
+
+| Authorized item | Confirmed defect | Root cause | Correction | Validation evidence | Final status |
+|---|---|---|---|---|---|
+| **1. Dynamic sizing risk** (9/35 "violations") | **No sizing defect.** There was a measurement defect in the offline cross-check. | All 9 trades are gap fills **at or below the stop** (`gap_through_stop`). The cross-check used the fill price, and with fill ≤ stop the formula returns 0 shares. At the decision-time limit price every trade risked USD 32.24–36.36 against a USD 47.00–50.00 cap. `_size_mapped` (`core/sizing.py:57-58, 110-115`) enforces `max_risk_per_trade_pct` at the limit price and skips when it binds. A second artefact: start-of-day equity understated the sizing equity after a same-day winner (RSM, 2 trades at 1.004×). | `research/harness.py:342` `budget_crosscheck` uses decision-time inputs: the entry order's limit price and equity at the signal (start of day plus that day's earlier closed P&L). Gap fills are counted separately. | Recomputed from the ledgers, every strategy is **0 above the formula**. Max planned risk / cap: Dynamic 0.735, RSM 0.999, others 1.000. Gap fills: Dynamic 9, Optimized 2, VWAP 1. Test `test_budget_crosscheck_uses_decision_time_inputs` (the MRNA trade). | **Closed: not a defect.** Modelled risk complies with its constraints. Realized losses beyond the cap come from execution gaps. |
+| **2. Portfolio configuration consistency** | **Confirmed.** Capital, profit threshold, loss threshold and costs were duplicated with no precedence. Raising them was silently ignored; lowering them failed only for capital. | Research strategies read only their own `risk` sections; the top-level `portfolio` section was never inherited. | `core/portfolio.py:259-300` `resolve_research_risk()` sets explicit precedence for **research_only strategies, offline only**: `portfolio` is authoritative; a key the strategy omits is inherited; a repeated key must be equal, otherwise `ConfigError` (a conflict is rejected, never overridden). Costs: commission fields are inherited by name, and `exit_slippage_bps` = `half_spread_bps + slippage_bps`, the same total the simulator charges on an exit, so nothing is double-counted. It is called by `load_portfolio_config` (`:247`, validation) and by `harness.variant_rules` (`research/harness.py:170`). Live-eligible strategies are untouched. | Temporary configs with an **increase** (10,000 / 200 / 100, slippage 3) and a **decrease** (2,500 / 50 / 25, slippage 1): all three research strategies load the inherited capital, target, loss and exit slippage, the harness starting capital follows, and `trend_join_long` stays at 5,000. Conflicts are rejected (`capital_usd 5000.0 conflicts with portfolio.capital_usd`, `exit_slippage_bps 6.0 conflicts`). Today's file resolves to identical rules. Tests `test_portfolio_precedence_inherits_increase_and_decrease`, `test_conflicting_values_are_rejected_not_overridden`, `test_current_config_resolves_to_identical_values`. | **Corrected (offline research).** |
+| **3. TJL fee-filter semantics** | **No defect.** | `commission_drag` (`core/risk.py:127`) is documented as "Why the **commission** is too large a share of the trade's risk R". The limit is named `max_commission_pct_of_risk`, with the field comment "round-trip **fees** vs. R" (`core/risk.py:156`). It computes `round_trip_commission` = 2 × (commission + `fees_per_share`), IBKR Fixed without a `costs` block. The implementation matches its documented purpose. Spread and slippage are deliberately outside it; the simulator charges them in the fill price, so nothing is double-counted. | None. Retained unchanged. | Source review; the existing tests (`test_risk_policy.py` reference scenarios, `test_optimized.py`) still pass. | **Closed: not a defect.** |
+| **4. Expectancy reconciliation** ($ vs R) | **Confirmed (research metric definition).** The R figures in sections 2 and 4 used the fill-based R, which is wrong in two ways. | The fill-based R, `qty × (fill − stop)`, the same as the engine's `r_multiple`: (a) is undefined for gap fills at or below the stop, so those losers drop out of R averages (Dynamic 9, Optimized 2, VWAP 1); (b) gives extreme multiples when a fill lands just above the stop. That produced the spurious sign split (VWAP −USD 0.27 vs +0.09R). | `research/analytics.py:146` `r_expectancy()`: R on the **planned** risk the sizing enforced, `qty × (entry limit − stop)` > 0 for every trade, plus the exact identity mean(net) = mean(R)·mean(r) + cov(R, r). It is used by `analyse_run` (`:254`). The engine's `r_multiple` column is unchanged, which keeps benchmark ledgers reproducible. | Every strategy reconciles to the cent (table below), and $ and R signs agree for all six. Test `test_planned_r_expectancy_reconciles_with_the_ledger` (keeps the gap loser; identity holds). | **Corrected (offline research).** Sections 2 and 4 R values are superseded by the table below. |
+
+### Expectancy reconciliation (dataset A, planned R; same ledgers)
+
+| Strategy | Trades | $ expectancy | R expectancy [95% CI] | Mean planned R (USD) | mean(R)·mean(r) | cov(R, r) | Sum = $ expectancy | Gross R | Cost R | Engine r_multiple blanks |
+|---|---|---|---|---|---|---|---|---|---|---|
+| TJ Long | 103 | −0.85 | −0.038 [−0.13, 0.06] | 22.82 | −0.864 | +0.013 | −0.851 ✓ | +0.071 | 0.109 | 0 |
+| TJ Dynamic | 35 | −8.73 | −0.250 [−0.54, 0.09] | 34.67 | −8.656 | −0.073 | −8.729 ✓ | −0.099 | 0.151 | 9 |
+| TJ Optimized | 50 | +0.31 | +0.021 [−0.21, 0.26] | 23.87 | +0.507 | −0.197 | +0.310 ✓ | +0.168 | 0.147 | 2 |
+| VWAP | 86 | −0.27 | −0.010 [−0.21, 0.20] | 24.03 | −0.239 | −0.035 | −0.274 ✓ | +0.131 | 0.141 | 1 |
+| RSM | 66 | −4.12 | −0.178 [−0.40, 0.07] | 23.17 | −4.133 | +0.015 | −4.118 ✓ | −0.033 | 0.145 | 0 |
+| Pullback | 98 | +0.96 | +0.040 [−0.16, 0.25] | 24.10 | +0.970 | −0.008 | +0.962 ✓ | +0.179 | 0.139 | 0 |
+
+**Why the signs looked different.** The difference was a **definitional** artefact, not a weighting
+effect.
+
+- The covariance terms are small (|cov| ≤ USD 0.20), so how trades are weighted barely matters.
+- The fill-based R was smaller than the planned R, because fills sit below the 0.2% marketable limit,
+  and undefined for gap fills.
+- That inflated |r| and dropped the worst gap losers.
+
+**Effect on earlier statements.** On planned R, costs are 0.11–0.15R (not 0.20–0.24R), and gross
+edges are −0.10R to +0.18R. The conclusion is unchanged: every gross edge is at or below its cost,
+and no R-expectancy CI excludes zero.
+
+### Files changed in this closure step
+
+| File | Change |
+|---|---|
+| `src/paperbot/core/portfolio.py:247, 259-300` | `INHERITED_RISK`, `INHERITED_COSTS`, `resolve_research_risk()`, conflict check in `load_portfolio_config`. |
+| `src/paperbot/research/harness.py:170` | `variant_rules` starts from the resolved rules. |
+| `src/paperbot/research/harness.py:342` | `budget_crosscheck` uses decision-time inputs and counts gap fills separately. |
+| `src/paperbot/research/analytics.py:146, 254` | `r_expectancy()` (planned R, CI, decomposition, gross and cost R) added to `analyse_run`. |
+| `tests/test_paperbot_v2.py:47` | `inheriting_rules()` helper. |
+| `tests/test_paperbot_v2.py:576` | `DefectClosureTest`, 5 tests. |
+| `tests/test_paperbot_v2.py:171, 506` | Two tests written earlier in this work (not part of the 746-test baseline) changed only the portfolio while the strategies repeated USD 5,000. Under the new precedence that is a rejected conflict, so they now use `inheriting_rules()`. No original-baseline test was changed. |
+| `backtesting/results/research_v2/summary.json` | Re-analysed from the existing runs (no new simulations). |
+
+### Regression results
+
+```
+py -3 -m pytest -q tests            -> 806 passed
+py -3 -m unittest discover -s tests -> Ran 806 tests, OK
+```
+
+The count was 801 before this step: 5 new tests, no failures, no skips. `config/rules.json` is
+unchanged. Benchmark ledgers are unchanged (TJL 103 trades / −87.73), because the engine, sizing and
+strategy configs were not modified.
+
+### Unintended behaviour changes
+
+- **None for live-eligible strategies or the engine.**
+- **One intended change in offline research:** a `portfolio` value that differs from a research
+  strategy's repeated value is now a `ConfigError`. Previously it was silently ignored, or, for
+  capital decreases only, rejected.
+
+### Unresolved blockers
+
+None for the four items.
+
+### Separately documented observations (not implemented)
+
+| Severity | Observation | Evidence | Impact |
+|---|---|---|---|
+| Low | The engine's `r_multiple` column is blank for gap fills at or below the stop, and fill-based elsewhere. | 12 blank trades across the A baselines (above). | Any consumer averaging that column drops gap losers. Research analytics now use planned R. Changing the engine column would alter benchmark ledgers. |
+| Low | `max_order_value` (4,750) and `target_notional_usd` (5,000) are absolute USD and are not inherited from the portfolio capital. | `config/rules.json` research `risk` sections. | If portfolio capital is lowered below 4,750, these caps exceed capital. Sizing still caps at `capital_usd`, so there is no leverage. It is a semantic inconsistency only. |
+| Low | `rules.json` research strategies still repeat the inherited keys (equal values). | `resolve_research_risk` accepts equal values. | To change the portfolio with a single edit, the owner must delete the repeated keys. That is not done here: the live loader requires `max_daily_loss` in every strategy's risk section. |
