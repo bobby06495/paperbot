@@ -66,7 +66,7 @@ Trade Ledger / Analytics ...... run folders (trades/fills/orders/equity) + resea
 | Analytics | `research/analytics.py` (new) | Expectancy, PF, drawdown, MFE/MAE, holding time, cost split, re-costing at 1×/2×/3×, 60/20/20 splits, folds, bootstrap CIs, SPY regimes. |
 | Shared-capital replay | `research/portfolio_sim.py` (new) | Several strategies' simulated trades through one PortfolioController, including the daily target latch → next-bar liquidation, the loss halt and restart checks. |
 | Skill adapters | `research/skill_adapters/` (new) | Deterministic ports of selected day-trader-skill methods (see `DAY_TRADER_SKILL_INTEGRATION.md`). |
-| Experiment harness | `research/harness.py` (new) | A 75-job matrix run in a process pool, plus `summary.json`. |
+| Experiment harness | `research/harness.py` (new) | A 75-job matrix (63 ran; the 12 execution-only stress jobs are defined but were not run in this session) in a process pool, plus `summary.json`. |
 
 ## 3. Files
 
@@ -237,6 +237,9 @@ PYTHONPATH=src py -3 -m pytest -q tests
 ```
 
 ## 8. Known architectural limitations
+
+The full list, with file and line references, is in `PAPERBOT_V2_VALIDATION_AUDIT.md`: the top-level `portfolio` section does not propagate to the strategies, duplicate symbol exposure is possible across strategies, the session calendar is weekday-only, and some research values are hard-coded.
+
 
 - **Per-strategy simulation, then a shared replay.** Each strategy is simulated on its own and then
   merged by `portfolio_sim`. A trade the shared portfolio shrinks or truncates cannot change that

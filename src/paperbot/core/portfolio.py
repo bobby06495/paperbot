@@ -43,6 +43,7 @@ import dataclasses
 import datetime as dt
 import json
 import math
+import time
 from pathlib import Path
 
 from paperbot.core.risk import ConfigError
@@ -305,7 +306,14 @@ class PortfolioController:
         if self.state_path is not None:
             tmp = self.state_path.with_suffix(".tmp")
             tmp.write_text(json.dumps(self.s, sort_keys=True), encoding="utf-8")
-            tmp.replace(self.state_path)
+            for attempt in range(20):  # Windows: a scanner may briefly lock the target file
+                try:
+                    tmp.replace(self.state_path)
+                    return
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    time.sleep(0.05)
 
     def _note(self, when, event: str, **data):
         self.s["log"].append({"time": str(when), "event": event, **data})
