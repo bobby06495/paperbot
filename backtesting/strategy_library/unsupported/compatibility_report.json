@@ -1,0 +1,216 @@
+{
+ "generated": "2026-12-10",
+ "note": "No JSON configuration is provided for these strategies: any file would be nonfunctional or would silently test a different rule.",
+ "strategies": [
+  {
+   "id": "07",
+   "name": "Opening Range Breakout",
+   "category": "B",
+   "missing_capability": "Missing: a fixed opening-range block (high/low of the first N minutes) and a 'first break of that range' trigger. new_high_of_day (src/paperbot/blocks/entry.py:100) compares with every earlier bar, not a fixed range.",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:100"
+   ],
+   "research_refs": [
+    "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout"
+   ]
+  },
+  {
+   "id": "09",
+   "name": "VWAP Reclaim",
+   "category": "B",
+   "missing_capability": "Missing: a 'was below VWAP earlier today, now back above' condition. above_vwap (entry.py:232) and vwap_persistence (momentum.py:49) measure only the current or recent fraction above VWAP; no block requires a prior break below.",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:232",
+    "src/paperbot/blocks/momentum.py:49"
+   ],
+   "research_refs": [
+    "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics"
+   ]
+  },
+  {
+   "id": "11",
+   "name": "Bollinger Band Reversion",
+   "category": "B",
+   "missing_capability": "Missing: SMA +/- k standard-deviation bands. The only band indicator is VWAP-based (src/paperbot/indicators/volume.py vwap_bands); its reversion variant is strategy 08.",
+   "implementation_refs": [
+    "src/paperbot/indicators/volume.py"
+   ],
+   "research_refs": [
+    "Bollinger (2001), Bollinger on Bollinger Bands"
+   ]
+  },
+  {
+   "id": "12",
+   "name": "Bollinger Band Breakout",
+   "category": "B",
+   "missing_capability": "Missing: SMA +/- k standard-deviation bands and a band-breakout block.",
+   "implementation_refs": [
+    "src/paperbot/indicators/"
+   ],
+   "research_refs": [
+    "Bollinger (2001), Bollinger on Bollinger Bands"
+   ]
+  },
+  {
+   "id": "13",
+   "name": "EMA Crossover",
+   "category": "B",
+   "missing_capability": "Missing: an EMA entry block and a crossover-event condition. indicators/trend.py ema() exists but no block uses it.",
+   "implementation_refs": [
+    "src/paperbot/indicators/trend.py ema"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ]
+  },
+  {
+   "id": "14",
+   "name": "SMA Crossover",
+   "category": "B",
+   "missing_capability": "Missing: a two-average crossover event. close_above_sma / prior_close_above_sma (entry.py:45,135) compare price with one SMA, not two SMAs crossing.",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:45,135"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance",
+    "Faber (2007), A Quantitative Approach to Tactical Asset Allocation, Journal of Wealth Management"
+   ]
+  },
+  {
+   "id": "15",
+   "name": "MACD Momentum",
+   "category": "B",
+   "missing_capability": "Missing: MACD (EMA difference + signal line) indicator and block.",
+   "implementation_refs": [
+    "src/paperbot/indicators/"
+   ],
+   "research_refs": [
+    "Appel (2005), Technical Analysis: Power Tools for Active Investors (MACD)"
+   ]
+  },
+  {
+   "id": "16",
+   "name": "Donchian Channel Breakout",
+   "category": "B",
+   "missing_capability": "Missing: an N-day highest-high block. above_prior_day_high (entry.py:59) covers only N = 1 (that case is strategy 30).",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:59"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ]
+  },
+  {
+   "id": "17",
+   "name": "ATR Volatility Breakout",
+   "category": "B",
+   "missing_capability": "Missing: an entry block for price > prior close + k x ATR. ATR exists only in stop/manage blocks (stop.py:25,52; manage.py:51).",
+   "implementation_refs": [
+    "src/paperbot/blocks/stop.py:25,52"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ]
+  },
+  {
+   "id": "19",
+   "name": "Opening Gap Reversal",
+   "category": "B",
+   "missing_capability": "Missing: a gap-DOWN (or maximum-gap) condition for a long reversal entry. min_gap_pct only sets a positive minimum and every numeric setting must be > 0 (src/paperbot/blocks/registry.py (_check_value: every numeric setting must be > 0)); fading gap-ups would need short selling, which Paperbot forbids.",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:72",
+    "src/paperbot/blocks/registry.py"
+   ],
+   "research_refs": [
+    "Lou, Polk & Skouras (2019), A Tug of War: Overnight versus Intraday Expected Returns, Journal of Financial Economics"
+   ]
+  },
+  {
+   "id": "21",
+   "name": "Volatility Compression Breakout",
+   "category": "B",
+   "missing_capability": "Missing: a range/volatility-contraction measure (for example NR7 or ATR percentile) as an entry condition.",
+   "implementation_refs": [
+    "src/paperbot/blocks/"
+   ],
+   "research_refs": [
+    "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout"
+   ]
+  },
+  {
+   "id": "22",
+   "name": "Market Intraday Momentum",
+   "category": "B",
+   "missing_capability": "Missing: an own-return-since-open condition for the traded symbol (the first-half-hour SPY return predicting the last half hour). intraday_outperformance (momentum.py:176) is relative to a benchmark, so SPY vs SPY is always 0; a 'last half hour only' entry also needs the first-period return as a value.",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:176"
+   ],
+   "research_refs": [
+    "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics"
+   ]
+  },
+  {
+   "id": "24",
+   "name": "Cross-Sectional Momentum",
+   "category": "C",
+   "missing_capability": "The ranking exists (universe.scanner rank_by relative_strength, src/paperbot/backtesting/engine.py _relative_strength_rank; research-only per src/paperbot/core/profile.py), but the historical cache holds 5m bars only for the gap-ranked shortlists: an earlier RS-ranked run had 5,850 missing symbol-days (docs/STRATEGY_CORRECTION_REPORT.md). Needs those bars downloaded.",
+   "implementation_refs": [
+    "src/paperbot/backtesting/engine.py",
+    "src/paperbot/market/universe.py SCANNER_RANKS"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance"
+   ]
+  },
+  {
+   "id": "26",
+   "name": "Statistical Z-Score Reversion",
+   "category": "B",
+   "missing_capability": "Missing: a z-score versus a rolling mean/standard deviation. The available z-score is versus the session VWAP (below_vwap_sigma), which is strategy 08.",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:167"
+   ],
+   "research_refs": [
+    "Gatev, Goetzmann & Rouwenhorst (2006), Pairs Trading, Review of Financial Studies"
+   ]
+  },
+  {
+   "id": "27",
+   "name": "Market-Adjusted Mean Reversion",
+   "category": "B",
+   "missing_capability": "Missing: an UNDER-performance condition (excess return below -x). relative_strength_daily / relative_strength accept only positive minimums (src/paperbot/blocks/registry.py (_check_value: every numeric setting must be > 0)).",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:134",
+    "src/paperbot/blocks/entry.py:244"
+   ],
+   "research_refs": [
+    "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics"
+   ]
+  },
+  {
+   "id": "28",
+   "name": "Short-Term Return Reversal",
+   "category": "B",
+   "missing_capability": "Missing: a negative N-day return condition (all thresholds must be > 0). The closest available proxy, a 2-period RSI, is strategy 10.",
+   "implementation_refs": [
+    "src/paperbot/blocks/registry.py"
+   ],
+   "research_refs": [
+    "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance",
+    "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics"
+   ]
+  },
+  {
+   "id": "29",
+   "name": "Inside Bar Breakout",
+   "category": "B",
+   "missing_capability": "Missing: an inside-bar pattern block (prior bar's range within the bar before it) and a break of that bar's high.",
+   "implementation_refs": [
+    "src/paperbot/blocks/"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ]
+  }
+ ]
+}

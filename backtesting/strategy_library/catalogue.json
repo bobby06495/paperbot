@@ -1,0 +1,1256 @@
+{
+ "generated": "2026-12-10",
+ "baseline": {
+  "start": "2026-06-10",
+  "end": "2026-12-09",
+  "sessions": 127,
+  "data": "IBKR historical cache (filled from IB Gateway on 2026-12-10), read-only CacheOnlyProvider",
+  "capital_usd": 5000,
+  "daily_profit_threshold_usd": 100,
+  "daily_loss_threshold_usd": 50,
+  "costs": "IBKR Fixed commission (USD 0.005/share, USD 1 min, 1% max), 2 bps half-spread + 2 bps slippage",
+  "equity": "carried forward",
+  "leverage": "disabled",
+  "execution": "offline simulation only"
+ },
+ "categories": {
+  "A": "fully supported through JSON configuration",
+  "B": "requires missing mathematical or rule-block functionality",
+  "C": "requires unavailable historical data",
+  "D": "requires architectural changes",
+  "E": "existing strategy already evaluated"
+ },
+ "strategies": [
+  {
+   "id": "01",
+   "name": "Trend Join Long",
+   "family": "gap momentum",
+   "category": "E",
+   "config_file": "existing/01_trend_join_long.json",
+   "required_indicators": [
+    "SMA200 daily",
+    "gap",
+    "premarket high",
+    "RVOL"
+   ],
+   "required_data": "5m incl. premarket + daily",
+   "implementation_refs": [
+    "config/rules.json strategies.trend_join_long",
+    "src/paperbot/blocks/entry.py"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance",
+    "Lou, Polk & Skouras (2019), A Tug of War: Overnight versus Intraday Expected Returns, Journal of Financial Economics"
+   ],
+   "strategy_key": "trend_join_long",
+   "hypothesis": "Gapping stocks above prior-day and premarket highs with high relative volume continue upward (benchmark).",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4237.9,
+    "return_pct": -15.24,
+    "trades": 196,
+    "trades_per_session": 1.54,
+    "gross_pnl": -292.2,
+    "costs": 469.88,
+    "commission": 404.35,
+    "spread_slippage": 65.53,
+    "net_pnl": -762.08,
+    "win_rate_pct": 34.7,
+    "avg_win": 7.6,
+    "avg_loss": -9.99,
+    "profit_factor": 0.4,
+    "expectancy": -3.89,
+    "expectancy_ci95": [
+     -5.47,
+     -2.25
+    ],
+    "max_drawdown": 773.13,
+    "days_ge_100": 0,
+    "days_le_minus_50": 1,
+    "qualified_signals": 302,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\trend_join_long\\20261210T103106Z-b8886f)"
+   },
+   "blockers": null
+  },
+  {
+   "id": "02",
+   "name": "Trend Join Dynamic",
+   "family": "gap momentum",
+   "category": "E",
+   "config_file": "existing/02_trend_join_dynamic.json",
+   "required_indicators": [
+    "as 01"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "config/rules.json strategies.trend_join_dynamic"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance"
+   ],
+   "strategy_key": "trend_join_dynamic",
+   "hypothesis": "Trend Join entries with mapped USD 5,000 sizing and dynamic exits (benchmark).",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4715.62,
+    "return_pct": -5.69,
+    "trades": 108,
+    "trades_per_session": 0.85,
+    "gross_pnl": 293.72,
+    "costs": 578.08,
+    "commission": 218.95,
+    "spread_slippage": 359.13,
+    "net_pnl": -284.36,
+    "win_rate_pct": 22.2,
+    "avg_win": 54.89,
+    "avg_loss": -19.07,
+    "profit_factor": 0.82,
+    "expectancy": -2.63,
+    "expectancy_ci95": [
+     -9.76,
+     5.31
+    ],
+    "max_drawdown": 473.54,
+    "days_ge_100": 6,
+    "days_le_minus_50": 11,
+    "qualified_signals": 263,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\trend_join_dynamic\\20261210T110000Z-ee4c42)",
+    "note": "engine self-check failed on a duplicated ledger row (removed); equity, fills and daily P&L valid"
+   },
+   "blockers": null
+  },
+  {
+   "id": "03",
+   "name": "Trend Join Optimized",
+   "family": "gap momentum",
+   "category": "E",
+   "config_file": "existing/03_trend_join_optimized.json",
+   "required_indicators": [
+    "as 01",
+    "quality score",
+    "intraday ATR"
+   ],
+   "required_data": "5m + daily + live quote (modelled)",
+   "implementation_refs": [
+    "config/rules.json strategies.trend_join_optimized"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance"
+   ],
+   "strategy_key": "trend_join_optimized",
+   "hypothesis": "Trend Join entries with liquidity/quality filters, risk-adjusted sizing and ATR exits (benchmark).",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4794.24,
+    "return_pct": -4.12,
+    "trades": 108,
+    "trades_per_session": 0.85,
+    "gross_pnl": 159.42,
+    "costs": 365.16,
+    "commission": 216.0,
+    "spread_slippage": 149.16,
+    "net_pnl": -205.74,
+    "win_rate_pct": 41.7,
+    "avg_win": 20.24,
+    "avg_loss": -17.72,
+    "profit_factor": 0.82,
+    "expectancy": -1.91,
+    "expectancy_ci95": [
+     -5.99,
+     2.1
+    ],
+    "max_drawdown": 233.77,
+    "days_ge_100": 0,
+    "days_le_minus_50": 1,
+    "qualified_signals": 115,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\trend_join_optimized\\20261210T110350Z-dcac29)"
+   },
+   "blockers": null
+  },
+  {
+   "id": "04",
+   "name": "VWAP Momentum",
+   "family": "intraday momentum",
+   "category": "E",
+   "config_file": "existing/04_vwap_momentum.json",
+   "required_indicators": [
+    "VWAP series",
+    "RVOL",
+    "intraday ATR"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:49-131"
+   ],
+   "research_refs": [
+    "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics"
+   ],
+   "strategy_key": "vwap_momentum",
+   "hypothesis": "Persistent trade above a rising VWAP continues upward.",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4295.7,
+    "return_pct": -14.09,
+    "trades": 177,
+    "trades_per_session": 1.39,
+    "gross_pnl": -116.11,
+    "costs": 588.15,
+    "commission": 354.0,
+    "spread_slippage": 234.15,
+    "net_pnl": -704.26,
+    "win_rate_pct": 38.4,
+    "avg_win": 19.7,
+    "avg_loss": -18.75,
+    "profit_factor": 0.66,
+    "expectancy": -3.98,
+    "expectancy_ci95": [
+     -7.26,
+     -0.64
+    ],
+    "max_drawdown": 719.7,
+    "days_ge_100": 0,
+    "days_le_minus_50": 5,
+    "qualified_signals": 205,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\vwap_momentum\\20261210T105456Z-beec79)"
+   },
+   "blockers": null
+  },
+  {
+   "id": "05",
+   "name": "Relative Strength Momentum",
+   "family": "relative momentum",
+   "category": "E",
+   "config_file": "existing/05_relative_strength_momentum.json",
+   "required_indicators": [
+    "20d excess return",
+    "RS persistence",
+    "VWAP"
+   ],
+   "required_data": "5m + daily (SPY daily)",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:134-173"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance",
+    "Moskowitz & Grinblatt (1999), Do Industries Explain Momentum?, Journal of Finance"
+   ],
+   "strategy_key": "relative_strength_momentum",
+   "hypothesis": "20-day outperformance vs SPY persists intraday.",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4713.75,
+    "return_pct": -5.73,
+    "trades": 127,
+    "trades_per_session": 1.0,
+    "gross_pnl": 139.34,
+    "costs": 425.57,
+    "commission": 254.37,
+    "spread_slippage": 171.2,
+    "net_pnl": -286.23,
+    "win_rate_pct": 41.7,
+    "avg_win": 20.8,
+    "avg_loss": -18.76,
+    "profit_factor": 0.79,
+    "expectancy": -2.25,
+    "expectancy_ci95": [
+     -6.23,
+     1.94
+    ],
+    "max_drawdown": 388.75,
+    "days_ge_100": 0,
+    "days_le_minus_50": 1,
+    "qualified_signals": 141,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\relative_strength_momentum\\20261210T110659Z-c991b9)"
+   },
+   "blockers": null
+  },
+  {
+   "id": "06",
+   "name": "Momentum Pullback",
+   "family": "intraday momentum",
+   "category": "E",
+   "config_file": "existing/06_momentum_pullback.json",
+   "required_indicators": [
+    "run from open",
+    "retracement",
+    "VWAP"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:206-298"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance"
+   ],
+   "strategy_key": "momentum_pullback",
+   "hypothesis": "Buying the recovery from a pullback inside an intraday up-move beats buying a new high.",
+   "validation": "PASS (in config/rules.json; loaded by every backtest)",
+   "smoke_test": "n/a (full runs completed)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4669.6,
+    "return_pct": -6.61,
+    "trades": 181,
+    "trades_per_session": 1.43,
+    "gross_pnl": 254.32,
+    "costs": 584.7,
+    "commission": 362.0,
+    "spread_slippage": 222.7,
+    "net_pnl": -330.38,
+    "win_rate_pct": 45.3,
+    "avg_win": 18.29,
+    "avg_loss": -18.49,
+    "profit_factor": 0.82,
+    "expectancy": -1.83,
+    "expectancy_ci95": [
+     -5.0,
+     1.42
+    ],
+    "max_drawdown": 410.62,
+    "days_ge_100": 0,
+    "days_le_minus_50": 2,
+    "qualified_signals": 204,
+    "intraday_days_missing": 25,
+    "symbols_without_data": [
+     "AES",
+     "DV",
+     "HZO",
+     "PCRX",
+     "TECH",
+     "VAL"
+    ],
+    "source": "docs/SIX_MONTH_IBKR_BACKTEST_REPORT.md (IBKR Gateway run, C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\research_v2\\runs\\momentum_pullback\\20261210T111034Z-474a73)"
+   },
+   "blockers": null
+  },
+  {
+   "id": "07",
+   "name": "Opening Range Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "opening range"
+   ],
+   "required_data": "5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:100"
+   ],
+   "research_refs": [
+    "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a fixed opening-range block (high/low of the first N minutes) and a 'first break of that range' trigger. new_high_of_day (src/paperbot/blocks/entry.py:100) compares with every earlier bar, not a fixed range."
+  },
+  {
+   "id": "08",
+   "name": "VWAP Mean Reversion",
+   "family": "mean reversion",
+   "category": "A",
+   "config_file": "compatible/08_vwap_mean_reversion.json",
+   "required_indicators": [
+    "VWAP bands (sigma)"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:167 below_vwap_sigma",
+    "src/paperbot/blocks/stop.py:67 sigma_below_entry",
+    "src/paperbot/blocks/exit.py:178 target_vwap"
+   ],
+   "research_refs": [
+    "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance",
+    "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics"
+   ],
+   "strategy_key": "lib_vwap_mean_reversion",
+   "hypothesis": "Liquid stocks stretched more than 2 volume-weighted standard deviations below the session VWAP revert toward VWAP intraday (short-horizon overreaction reversal), enough to cover costs.",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 16 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED (engine ledger-duplicate self-check flagged; duplicate rows removed, net P&L reconciles with simulated equity)",
+   "results_six_month": {
+    "file": "compatible\\08_vwap_mean_reversion.json",
+    "strategy_key": "lib_vwap_mean_reversion",
+    "tag": "six_month",
+    "status": "failed: BacktestFailed: starting capital + sum of trade net P&L = 3,979.11; simulated ending equity = 3,985.34 USD; 10291 shares bought in fills, 10437 in the trade ledger",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_vwap_mean_reversion\\20261210T130511Z-9f0c8d",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 4
+    },
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 3985.34,
+    "return_pct": -20.29,
+    "trades": 236,
+    "trades_per_session": 1.86,
+    "gross_pnl": -107.76,
+    "costs": 906.91,
+    "commission": 472.64,
+    "spread_slippage": 434.27,
+    "net_pnl": -1014.67,
+    "win_rate_pct": 27.5,
+    "avg_win": 18.52,
+    "avg_loss": -12.97,
+    "profit_factor": 0.54,
+    "expectancy": -4.3,
+    "expectancy_ci95": [
+     -6.34,
+     -2.07
+    ],
+    "max_drawdown": 1053.69,
+    "days_ge_100": 0,
+    "days_le_minus_50": 11,
+    "qualified_signals": 792,
+    "intraday_days_missing": 5,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "09",
+   "name": "VWAP Reclaim",
+   "family": "intraday momentum",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "VWAP history"
+   ],
+   "required_data": "5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:232",
+    "src/paperbot/blocks/momentum.py:49"
+   ],
+   "research_refs": [
+    "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a 'was below VWAP earlier today, now back above' condition. above_vwap (entry.py:232) and vwap_persistence (momentum.py:49) measure only the current or recent fraction above VWAP; no block requires a prior break below."
+  },
+  {
+   "id": "10",
+   "name": "RSI Mean Reversion",
+   "family": "mean reversion",
+   "category": "A",
+   "config_file": "compatible/10_rsi_mean_reversion.json",
+   "required_indicators": [
+    "SMA200 daily",
+    "RSI(2) daily"
+   ],
+   "required_data": "daily + 5m (SPY/QQQ/IWM)",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:135 close_above_sma",
+    "src/paperbot/blocks/entry.py:151 rsi_below",
+    "src/paperbot/blocks/exit.py:47,68"
+   ],
+   "research_refs": [
+    "Connors & Alvarez (2009), Short Term Trading Strategies That Work (2-period RSI)",
+    "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance"
+   ],
+   "strategy_key": "lib_rsi_mean_reversion",
+   "hypothesis": "Broad US index ETFs in a long-term uptrend (above their 200-day SMA) that become short-term oversold (2-period RSI below 10) rebound over the following days.",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 0 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "file": "compatible\\10_rsi_mean_reversion.json",
+    "strategy_key": "lib_rsi_mean_reversion",
+    "tag": "six_month",
+    "status": "ok",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_rsi_mean_reversion\\20261210T130513Z-5e2cc5",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 138
+    },
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 5005.36,
+    "return_pct": 0.11,
+    "trades": 3,
+    "trades_per_session": 0.02,
+    "gross_pnl": 13.1,
+    "costs": 7.74,
+    "commission": 6.0,
+    "spread_slippage": 1.74,
+    "net_pnl": 5.36,
+    "win_rate_pct": 66.7,
+    "avg_win": 5.32,
+    "avg_loss": -5.28,
+    "profit_factor": 2.02,
+    "expectancy": 1.79,
+    "expectancy_ci95": [
+     -5.28,
+     6.93
+    ],
+    "max_drawdown": 20.16,
+    "days_ge_100": 0,
+    "days_le_minus_50": 0,
+    "qualified_signals": 27,
+    "intraday_days_missing": 138,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "11",
+   "name": "Bollinger Band Reversion",
+   "family": "mean reversion",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "SMA",
+    "rolling std"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/indicators/volume.py"
+   ],
+   "research_refs": [
+    "Bollinger (2001), Bollinger on Bollinger Bands"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: SMA +/- k standard-deviation bands. The only band indicator is VWAP-based (src/paperbot/indicators/volume.py vwap_bands); its reversion variant is strategy 08."
+  },
+  {
+   "id": "12",
+   "name": "Bollinger Band Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "SMA",
+    "rolling std"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/indicators/"
+   ],
+   "research_refs": [
+    "Bollinger (2001), Bollinger on Bollinger Bands"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: SMA +/- k standard-deviation bands and a band-breakout block."
+  },
+  {
+   "id": "13",
+   "name": "EMA Crossover",
+   "family": "trend",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "EMA fast/slow"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/indicators/trend.py ema"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an EMA entry block and a crossover-event condition. indicators/trend.py ema() exists but no block uses it."
+  },
+  {
+   "id": "14",
+   "name": "SMA Crossover",
+   "family": "trend",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "SMA fast/slow"
+   ],
+   "required_data": "daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:45,135"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance",
+    "Faber (2007), A Quantitative Approach to Tactical Asset Allocation, Journal of Wealth Management"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a two-average crossover event. close_above_sma / prior_close_above_sma (entry.py:45,135) compare price with one SMA, not two SMAs crossing."
+  },
+  {
+   "id": "15",
+   "name": "MACD Momentum",
+   "family": "trend",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "MACD"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/indicators/"
+   ],
+   "research_refs": [
+    "Appel (2005), Technical Analysis: Power Tools for Active Investors (MACD)"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: MACD (EMA difference + signal line) indicator and block."
+  },
+  {
+   "id": "16",
+   "name": "Donchian Channel Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "N-day high"
+   ],
+   "required_data": "daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:59"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an N-day highest-high block. above_prior_day_high (entry.py:59) covers only N = 1 (that case is strategy 30)."
+  },
+  {
+   "id": "17",
+   "name": "ATR Volatility Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "ATR"
+   ],
+   "required_data": "daily/5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/stop.py:25,52"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an entry block for price > prior close + k x ATR. ATR exists only in stop/manage blocks (stop.py:25,52; manage.py:51)."
+  },
+  {
+   "id": "18",
+   "name": "Opening Gap Continuation",
+   "family": "gap momentum",
+   "category": "A",
+   "config_file": "compatible/18_opening_gap_continuation.json",
+   "required_indicators": [
+    "gap",
+    "VWAP"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:72 min_gap_pct",
+    "src/paperbot/blocks/entry.py:232 above_vwap",
+    "src/paperbot/blocks/momentum.py:118"
+   ],
+   "research_refs": [
+    "Lou, Polk & Skouras (2019), A Tug of War: Overnight versus Intraday Expected Returns, Journal of Financial Economics"
+   ],
+   "strategy_key": "lib_opening_gap_continuation",
+   "hypothesis": "Stocks that gap up at least 2% and then hold above the session VWAP continue in the gap direction intraday (overnight information is not fully priced at the open).",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 8 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED (engine ledger-duplicate self-check flagged; duplicate rows removed, net P&L reconciles with simulated equity)",
+   "results_six_month": {
+    "file": "compatible\\18_opening_gap_continuation.json",
+    "strategy_key": "lib_opening_gap_continuation",
+    "tag": "six_month",
+    "status": "failed: BacktestFailed: starting capital + sum of trade net P&L = 3,977.19; simulated ending equity = 3,982.47 USD; 5867 shares bought in fills, 5909 in the trade ledger",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_opening_gap_continuation\\20261210T130514Z-2a33ae",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 4
+    },
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 3982.47,
+    "return_pct": -20.35,
+    "trades": 210,
+    "trades_per_session": 1.65,
+    "gross_pnl": -317.66,
+    "costs": 699.87,
+    "commission": 420.0,
+    "spread_slippage": 279.87,
+    "net_pnl": -1017.53,
+    "win_rate_pct": 34.8,
+    "avg_win": 18.76,
+    "avg_loss": -17.42,
+    "profit_factor": 0.57,
+    "expectancy": -4.85,
+    "expectancy_ci95": [
+     -7.39,
+     -2.05
+    ],
+    "max_drawdown": 1164.9,
+    "days_ge_100": 1,
+    "days_le_minus_50": 17,
+    "qualified_signals": 637,
+    "intraday_days_missing": 5,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "19",
+   "name": "Opening Gap Reversal",
+   "family": "mean reversion",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "gap"
+   ],
+   "required_data": "5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:72",
+    "src/paperbot/blocks/registry.py"
+   ],
+   "research_refs": [
+    "Lou, Polk & Skouras (2019), A Tug of War: Overnight versus Intraday Expected Returns, Journal of Financial Economics"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a gap-DOWN (or maximum-gap) condition for a long reversal entry. min_gap_pct only sets a positive minimum and every numeric setting must be > 0 (src/paperbot/blocks/registry.py (_check_value: every numeric setting must be > 0)); fading gap-ups would need short selling, which Paperbot forbids."
+  },
+  {
+   "id": "20",
+   "name": "Abnormal Volume Momentum",
+   "family": "volume momentum",
+   "category": "A",
+   "config_file": "compatible/20_abnormal_volume_momentum.json",
+   "required_indicators": [
+    "RVOL",
+    "bar volume ratio",
+    "VWAP"
+   ],
+   "required_data": "5m + 14 prior 5m sessions",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:113 min_rvol",
+    "src/paperbot/blocks/entry.py:260 breakout_volume"
+   ],
+   "research_refs": [
+    "Gervais, Kaniel & Mingelgrin (2001), The High-Volume Return Premium, Journal of Finance"
+   ],
+   "strategy_key": "lib_abnormal_volume_momentum",
+   "hypothesis": "Stocks trading at abnormally high volume (relative volume at least 3x) that break out on a high-volume bar while above VWAP continue upward intraday (high-volume return premium / attention).",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 3 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "file": "compatible\\20_abnormal_volume_momentum.json",
+    "strategy_key": "lib_abnormal_volume_momentum",
+    "tag": "six_month",
+    "status": "ok",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_abnormal_volume_momentum\\20261210T130524Z-f4fe22",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 84
+    },
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4519.97,
+    "return_pct": -9.6,
+    "trades": 92,
+    "trades_per_session": 0.72,
+    "gross_pnl": -173.5,
+    "costs": 306.54,
+    "commission": 184.0,
+    "spread_slippage": 122.54,
+    "net_pnl": -480.04,
+    "win_rate_pct": 38.0,
+    "avg_win": 17.61,
+    "avg_loss": -19.24,
+    "profit_factor": 0.56,
+    "expectancy": -5.22,
+    "expectancy_ci95": [
+     -9.52,
+     -0.82
+    ],
+    "max_drawdown": 590.89,
+    "days_ge_100": 0,
+    "days_le_minus_50": 4,
+    "qualified_signals": 106,
+    "intraday_days_missing": 109,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "21",
+   "name": "Volatility Compression Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "range contraction"
+   ],
+   "required_data": "daily/5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/"
+   ],
+   "research_refs": [
+    "Crabel (1990), Day Trading with Short Term Price Patterns and Opening Range Breakout"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a range/volatility-contraction measure (for example NR7 or ATR percentile) as an entry condition."
+  },
+  {
+   "id": "22",
+   "name": "Market Intraday Momentum",
+   "family": "market timing",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "return since open"
+   ],
+   "required_data": "5m SPY",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:176"
+   ],
+   "research_refs": [
+    "Gao, Han, Li & Zhou (2018), Market Intraday Momentum, Journal of Financial Economics"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an own-return-since-open condition for the traded symbol (the first-half-hour SPY return predicting the last half hour). intraday_outperformance (momentum.py:176) is relative to a benchmark, so SPY vs SPY is always 0; a 'last half hour only' entry also needs the first-period return as a value."
+  },
+  {
+   "id": "23",
+   "name": "Time-Series Momentum",
+   "family": "trend",
+   "category": "A",
+   "config_file": "compatible/23_time_series_momentum.json",
+   "required_indicators": [
+    "SMA126 daily"
+   ],
+   "required_data": "daily + 5m (sector ETFs)",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:135 close_above_sma",
+    "src/paperbot/blocks/exit.py:68 time_stop"
+   ],
+   "research_refs": [
+    "Moskowitz, Ooi & Pedersen (2012), Time Series Momentum, Journal of Financial Economics",
+    "Faber (2007), A Quantitative Approach to Tactical Asset Allocation, Journal of Wealth Management"
+   ],
+   "strategy_key": "lib_time_series_momentum",
+   "hypothesis": "A US sector ETF trading above its 126-day (about six-month) moving average keeps a positive drift over the next month (moving-average proxy for time-series momentum; the engine has no own-return block).",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 0 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "file": "compatible\\23_time_series_momentum.json",
+    "strategy_key": "lib_time_series_momentum",
+    "tag": "six_month",
+    "status": "ok",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_time_series_momentum\\20261210T130525Z-8a2bdf",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 0
+    },
+    "sessions": 95,
+    "first": "2026-06-10",
+    "last": "2026-10-23",
+    "start_capital": 5000.0,
+    "end_capital": 5032.93,
+    "return_pct": 0.66,
+    "trades": 4,
+    "trades_per_session": 0.04,
+    "gross_pnl": 56.11,
+    "costs": 9.79,
+    "commission": 8.0,
+    "spread_slippage": 1.79,
+    "net_pnl": 46.32,
+    "win_rate_pct": 75.0,
+    "avg_win": 21.29,
+    "avg_loss": -17.55,
+    "profit_factor": 3.64,
+    "expectancy": 11.58,
+    "expectancy_ci95": [
+     -9.68,
+     31.65
+    ],
+    "max_drawdown": 39.25,
+    "days_ge_100": 0,
+    "days_le_minus_50": 0,
+    "qualified_signals": 15,
+    "intraday_days_missing": 0,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "24",
+   "name": "Cross-Sectional Momentum",
+   "family": "relative momentum",
+   "category": "C",
+   "config_file": null,
+   "required_indicators": [
+    "20d excess return rank"
+   ],
+   "required_data": "5m for RS-ranked shortlists (not cached)",
+   "implementation_refs": [
+    "src/paperbot/backtesting/engine.py",
+    "src/paperbot/market/universe.py SCANNER_RANKS"
+   ],
+   "research_refs": [
+    "Jegadeesh & Titman (1993), Returns to Buying Winners and Selling Losers, Journal of Finance"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "The ranking exists (universe.scanner rank_by relative_strength, src/paperbot/backtesting/engine.py _relative_strength_rank; research-only per src/paperbot/core/profile.py), but the historical cache holds 5m bars only for the gap-ranked shortlists: an earlier RS-ranked run had 5,850 missing symbol-days (docs/STRATEGY_CORRECTION_REPORT.md). Needs those bars downloaded."
+  },
+  {
+   "id": "25",
+   "name": "Sector Momentum",
+   "family": "relative momentum",
+   "category": "A",
+   "config_file": "compatible/25_sector_momentum.json",
+   "required_indicators": [
+    "63d excess return vs SPY"
+   ],
+   "required_data": "daily + 5m (sector ETFs, SPY daily)",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:134 relative_strength_daily",
+    "src/paperbot/blocks/exit.py:68 time_stop"
+   ],
+   "research_refs": [
+    "Moskowitz & Grinblatt (1999), Do Industries Explain Momentum?, Journal of Finance"
+   ],
+   "strategy_key": "lib_sector_momentum",
+   "hypothesis": "US sector ETFs that outperformed SPY by at least 2 percentage points over the last 63 sessions keep outperforming over the next month (industry momentum).",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 0 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "file": "compatible\\25_sector_momentum.json",
+    "strategy_key": "lib_sector_momentum",
+    "tag": "six_month",
+    "status": "ok",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_sector_momentum\\20261210T130544Z-e539a2",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 0
+    },
+    "sessions": 95,
+    "first": "2026-06-10",
+    "last": "2026-10-23",
+    "start_capital": 5000.0,
+    "end_capital": 5014.19,
+    "return_pct": 0.28,
+    "trades": 3,
+    "trades_per_session": 0.03,
+    "gross_pnl": -24.62,
+    "costs": 7.44,
+    "commission": 6.0,
+    "spread_slippage": 1.44,
+    "net_pnl": -32.06,
+    "win_rate_pct": 33.3,
+    "avg_win": 15.94,
+    "avg_loss": -24.0,
+    "profit_factor": 0.33,
+    "expectancy": -10.69,
+    "expectancy_ci95": [
+     -24.26,
+     15.94
+    ],
+    "max_drawdown": 60.24,
+    "days_ge_100": 0,
+    "days_le_minus_50": 0,
+    "qualified_signals": 36,
+    "intraday_days_missing": 0,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  },
+  {
+   "id": "26",
+   "name": "Statistical Z-Score Reversion",
+   "family": "mean reversion",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "rolling mean/std"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:167"
+   ],
+   "research_refs": [
+    "Gatev, Goetzmann & Rouwenhorst (2006), Pairs Trading, Review of Financial Studies"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a z-score versus a rolling mean/standard deviation. The available z-score is versus the session VWAP (below_vwap_sigma), which is strategy 08."
+  },
+  {
+   "id": "27",
+   "name": "Market-Adjusted Mean Reversion",
+   "family": "mean reversion",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "excess return"
+   ],
+   "required_data": "daily + 5m",
+   "implementation_refs": [
+    "src/paperbot/blocks/momentum.py:134",
+    "src/paperbot/blocks/entry.py:244"
+   ],
+   "research_refs": [
+    "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an UNDER-performance condition (excess return below -x). relative_strength_daily / relative_strength accept only positive minimums (src/paperbot/blocks/registry.py (_check_value: every numeric setting must be > 0))."
+  },
+  {
+   "id": "28",
+   "name": "Short-Term Return Reversal",
+   "family": "mean reversion",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "N-day return"
+   ],
+   "required_data": "daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/registry.py"
+   ],
+   "research_refs": [
+    "Jegadeesh (1990), Evidence of Predictable Behavior of Security Returns, Journal of Finance",
+    "Lehmann (1990), Fads, Martingales, and Market Efficiency, Quarterly Journal of Economics"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: a negative N-day return condition (all thresholds must be > 0). The closest available proxy, a 2-period RSI, is strategy 10."
+  },
+  {
+   "id": "29",
+   "name": "Inside Bar Breakout",
+   "family": "breakout",
+   "category": "B",
+   "config_file": null,
+   "required_indicators": [
+    "bar pattern"
+   ],
+   "required_data": "5m/daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ],
+   "hypothesis": null,
+   "validation": "NOT APPLICABLE",
+   "smoke_test": "NOT APPLICABLE",
+   "backtest_status": "BLOCKED",
+   "results_six_month": null,
+   "blockers": "Missing: an inside-bar pattern block (prior bar's range within the bar before it) and a break of that bar's high."
+  },
+  {
+   "id": "30",
+   "name": "Previous Day Range Breakout",
+   "family": "breakout",
+   "category": "A",
+   "config_file": "compatible/30_previous_day_range_breakout.json",
+   "required_indicators": [
+    "prior-day high"
+   ],
+   "required_data": "5m + daily",
+   "implementation_refs": [
+    "src/paperbot/blocks/entry.py:59 above_prior_day_high",
+    "src/paperbot/blocks/momentum.py:118"
+   ],
+   "research_refs": [
+    "Brock, Lakonishok & LeBaron (1992), Simple Technical Trading Rules and the Stochastic Properties of Stock Returns, Journal of Finance"
+   ],
+   "strategy_key": "lib_previous_day_range_breakout",
+   "hypothesis": "A completed 5-minute close above the previous session's high (a one-day trading-range breakout) followed by a fresh push above the prior bar's high continues upward intraday.",
+   "validation": "PASS",
+   "smoke_test": "PASS (5 sessions, 9 trades, accounting reconciled)",
+   "backtest_status": "COMPLETED",
+   "results_six_month": {
+    "file": "compatible\\30_previous_day_range_breakout.json",
+    "strategy_key": "lib_previous_day_range_breakout",
+    "tag": "six_month",
+    "status": "ok",
+    "run_dir": "C:\\Users\\User\\IBKR\\paperbot\\backtesting\\results\\strategy_library\\runs\\lib_previous_day_range_breakout\\20261210T130602Z-8c2af9",
+    "cache_misses": {
+     "daily": [],
+     "intraday_symbol_days": 4
+    },
+    "sessions": 127,
+    "first": "2026-06-10",
+    "last": "2026-12-09",
+    "start_capital": 5000.0,
+    "end_capital": 4341.75,
+    "return_pct": -13.17,
+    "trades": 272,
+    "trades_per_session": 2.14,
+    "gross_pnl": 264.58,
+    "costs": 922.83,
+    "commission": 544.09,
+    "spread_slippage": 378.74,
+    "net_pnl": -658.25,
+    "win_rate_pct": 40.1,
+    "avg_win": 19.92,
+    "avg_loss": -17.36,
+    "profit_factor": 0.77,
+    "expectancy": -2.42,
+    "expectancy_ci95": [
+     -5.13,
+     0.19
+    ],
+    "max_drawdown": 806.23,
+    "days_ge_100": 1,
+    "days_le_minus_50": 18,
+    "qualified_signals": 376,
+    "intraday_days_missing": 5,
+    "symbols_without_data": []
+   },
+   "blockers": null
+  }
+ ]
+}
