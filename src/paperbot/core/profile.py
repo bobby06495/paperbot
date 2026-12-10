@@ -365,6 +365,10 @@ def load(key: str, rules_path: Path | None = None, config: dict | None = None) -
     if config is None:
         config = json.loads(paths.CONFIG_FILE.read_text())
     limits = load_limits(config, rules_path, key)
+    if limits.net_reward_risk_basis != "commission" and not flags["research_only"]:
+        raise ConfigError(f"{where}.risk.net_reward_risk_basis {limits.net_reward_risk_basis!r} "
+                          "is research-only: set research_only true (live-eligible strategies "
+                          "keep the legacy commission basis)")
     return StrategyProfile(
         key=key, label=label, summary=str(section.get("summary", "")), timeframe=timeframe,
         holding=holding, universe=_universe(f"{where}.universe", section["universe"]),

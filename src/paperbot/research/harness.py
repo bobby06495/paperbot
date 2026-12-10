@@ -124,6 +124,32 @@ def matrix(rules: dict) -> list[dict]:
             for v in values:
                 add(f"A-{key}-{block_type}.{param}={v}", key, change=["param", block_type, param, v],
                     note="parameter sensitivity")
+    # ---- strategy-correction jobs (docs/STRATEGY_CORRECTION_REPORT.md), fixed before running
+    # C1: the corrected pullback-vs-breakout test. Same trend filter, RVOL and stop rule;
+    #     the pullback factors are removed and the entry is a new intraday high.
+    add("C-momentum_pullback-breakout-corrected", "momentum_pullback",
+        change=["ops", [["remove", "pullback_depth"], ["remove", "pullback_recovery"],
+                        ["append_entry", {"type": "new_high_of_day", "label": "T1"}]]],
+        note="corrected breakout comparison (the A-...-breakout-entry job was contradictory)")
+    # C2: costs are ~0.2R per trade on a ~1.1% stop; a stop twice as wide at the same USD
+    #     risk halves the spread/slippage share of R and absorbs more intraday noise.
+    wide = {"vwap_momentum": {"type": "atr_intraday", "multiple": 3.0, "period": 6},
+            "relative_strength_momentum": {"type": "atr_intraday", "multiple": 3.0, "period": 6},
+            "momentum_pullback": {"type": "pullback_low", "pct": 1.0},
+            "trend_join_optimized": {"type": "atr_intraday", "multiple": 3.0, "period": 6}}
+    for key, stop in wide.items():
+        for k in (1, 2):
+            add(f"C-{key}-wide-stop" + ("" if k == 1 else f"-exec{k}x"), key,
+                change=["ops", [["stop", stop]]], execution=k,
+                note=f"stop twice as wide, same USD risk ({k}x spread and slippage)")
+    # C3: original vs corrected net reward/risk check (risk.net_reward_risk_basis "all_costs"),
+    #     identical inputs; trend_join_optimized runs as an isolated research-only copy.
+    for key in ("trend_join_optimized", "vwap_momentum", "relative_strength_momentum", "momentum_pullback"):
+        ops = [["risk", "net_reward_risk_basis", "all_costs"]]
+        if key == "trend_join_optimized":
+            ops.append(["research_only"])
+        add(f"C-{key}-netrr-allcosts", key, change=["ops", ops],
+            note="corrected net reward/risk check (all modelled costs, counted once)")
     add("A-momentum_pullback-breakout-entry", "momentum_pullback",
         change=["swap_trigger", "pullback_recovery", {"type": "new_high_of_day", "label": "T1"}],
         note="the same trend filter, entering at a new intraday high instead of the pullback")
@@ -154,6 +180,20 @@ def variant_rules(rules: dict, job: dict) -> dict:
             e[:] = [ch[2] if b["type"] == ch[1] else b for b in e]
         elif ch[0] == "scanner":
             r["strategies"][key]["universe"]["scanner"] = ch[1]
+        elif ch[0] == "ops":  # a list of the changes above, applied in order (correction jobs)
+            for op in ch[1]:
+                if op[0] == "remove":
+                    remove_block(r, key, op[1])
+                elif op[0] == "append_entry":
+                    _entry(r, key).append(op[1])
+                elif op[0] == "stop":
+                    r["strategies"][key]["stop"] = op[1]
+                elif op[0] == "param":
+                    set_param(r, key, op[1], op[2], op[3])
+                elif op[0] == "risk":  # a risk-section key of this in-memory copy
+                    r["strategies"][key]["risk"][op[1]] = op[2]
+                elif op[0] == "research_only":  # isolate a live-eligible copy (never rules.json)
+                    r["strategies"][key]["research_only"] = True
     if job["cost"] != 1:
         scale_costs(r, key, job["cost"])
     return r
@@ -167,6 +207,19 @@ def _symbols(ref: str) -> list[str]:
     return s if isinstance(s, list) else json.loads(s.replace("'", '"'))
 
 
+def research_config(rules: dict, k: float = 1.0) -> dict:
+    """Backtest settings for a research job: capital and the 1x half-spread / slippage come
+    from rules.json "portfolio" (nothing hard-coded), scaled by k for execution stress."""
+    from paperbot.backtesting import runner
+    from paperbot.core.portfolio import load_portfolio_config
+    pc = load_portfolio_config(rules)
+    return runner.load_config(None, {
+        "starting_capital": pc.capital_usd,
+        "execution": {"reset_drawdown_breaker_next_day": True,
+                      "half_spread_bps": pc.costs.half_spread_bps * k,
+                      "slippage_bps": pc.costs.slippage_bps * k}})
+
+
 def run_job(job: dict) -> dict:
     """One simulation in this process (called in a worker process)."""
     os.environ["PAPERBOT_BACKTEST"] = "1"
@@ -175,9 +228,7 @@ def run_job(job: dict) -> dict:
     ds = DATASETS[job["dataset"]]
     rules = json.loads(paths.RULES_FILE.read_text(encoding="utf-8"))
     k = job.get("exec", job["cost"])
-    cfg = runner.load_config(None, {"starting_capital": 5000.0,
-                                    "execution": {"reset_drawdown_breaker_next_day": True,
-                                                  "half_spread_bps": 2.0 * k, "slippage_bps": 2.0 * k}})
+    cfg = research_config(rules, k)
     provider = CacheOnlyProvider()
     try:
         run_dir = runner.run_one(strategies.get(job["strategy"]), cfg, provider,
@@ -264,7 +315,7 @@ def risk_crosscheck(run_dir: Path, rules: dict, key: str) -> dict:
     from paperbot.research.skill_adapters import risk_check
     section = rules["strategies"][key]
     risk, tf = section["risk"], section["time_filter"]
-    cap = risk.get("capital_usd", 5000.0)
+    cap = risk["capital_usd"]
     params = {"max_order_usd": risk["max_order_value"],
               "max_position_pct": risk.get("max_position_size_pct_of_portfolio"),
               "max_loss_per_trade_usd": cap * (risk.get("max_risk_per_trade_pct") or 100) / 100,
@@ -275,7 +326,8 @@ def risk_crosscheck(run_dir: Path, rules: dict, key: str) -> dict:
     for t in _trades(run_dir):
         by_day.setdefault(t["entry_time_et"][:10], []).append(
             {"time": dt.datetime.fromisoformat(t["signal_time_et"]), "symbol": t["symbol"],
-             "qty": int(_f(t["quantity"])), "entry": _f(t["entry_price"]), "stop": _f(t["initial_stop"])})
+             "qty": int(_f(t["quantity"])), "entry": _f(t["entry_price"]), "stop": _f(t["initial_stop"]),
+             "exit_time": dt.datetime.fromisoformat(t["exit_time_et"]) if t["exit_time_et"] else None})
     reasons, verdicts = {}, 0
     for day, entries in by_day.items():
         eq = daily.get(day, cap)
@@ -291,7 +343,7 @@ def budget_crosscheck(run_dir: Path, rules: dict, key: str) -> dict:
     from paperbot.research.analytics import _f
     from paperbot.research.skill_adapters import budget
     risk = rules["strategies"][key]["risk"]
-    cap = risk.get("capital_usd", 5000.0)
+    cap = risk["capital_usd"]
     over, n = 0, 0
     for t in _trades(run_dir):
         entry, stop, qty = _f(t["entry_price"]), _f(t["initial_stop"]), int(_f(t["quantity"]))
@@ -348,6 +400,7 @@ def analyse():
     jobs = json.loads((OUT / "jobs.json").read_text(encoding="utf-8"))
     rules = json.loads(paths.RULES_FILE.read_text(encoding="utf-8"))
     provider = CacheOnlyProvider()
+    pc = load_portfolio_config(rules)
     regime_days = {}
     results = {}
     for jid, job in sorted(jobs.items()):
@@ -361,7 +414,9 @@ def analyse():
             regime_days[ds] = analytics.spy_regimes(provider, [r["date"] for r in daily])
         k = job.get("exec", job["cost"])
         excursion = provider if (k == 1 and job["cost"] == 1 and not job["change"]) else None
-        res = analytics.analyse_run(run_dir, excursion, regime_days[ds], cost_split=(2.0 * k, 2.0 * k))
+        res = analytics.analyse_run(run_dir, excursion, regime_days[ds],
+                                    cost_split=(pc.costs.half_spread_bps * k, pc.costs.slippage_bps * k),
+                                    target_usd=pc.daily_profit_target_usd, loss_usd=pc.max_daily_loss_usd)
         results[jid] = {**job, **res}
         print("analysed", jid, flush=True)
     summary = {"generated": dt.datetime.now().isoformat(timespec="seconds"), "datasets": DATASETS,

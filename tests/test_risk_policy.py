@@ -45,7 +45,10 @@ FIVE_K = {"capital_usd": 5000.0, "daily_profit_target_usd": 100.0,
           "daily_target_action": "flatten",
           # 2026-12-10: daily_target_basis became configurable; existing strategies keep
           # the live behaviour ("equity": the change in account value)
-          "daily_target_basis": "equity"}
+          "daily_target_basis": "equity",
+          # 2026-12-10: net_reward_risk_basis became configurable (all_costs is
+          # research-only); every approved strategy keeps the legacy commission basis
+          "net_reward_risk_basis": "commission"}
 APPROVED_LIMITS = {
     "trend_join_long": {
         "allowed_symbols": ["*"], "limit_orders_only": True, **FIVE_K,
@@ -74,6 +77,7 @@ APPROVED_LIMITS = {
         "max_commission_pct_of_risk": 10.0, "trade_profit_target_usd": 100.0,
         "daily_target_action": "flatten",
         "daily_target_basis": "equity",  # 2026-12-10: explicit default
+        "net_reward_risk_basis": "commission",  # 2026-12-10: explicit default
         "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
         "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
                            commission_max_pct_of_value=1.0, fees_per_share=0.0,
@@ -96,6 +100,7 @@ APPROVED_LIMITS = {
         "max_concurrent_positions": 1, "max_commission_pct_of_risk": 10.0,
         "trade_target_r": 2.0, "min_net_reward_risk": 1.8,
         "daily_target_basis": "equity",  # 2026-12-10: explicit default
+        "net_reward_risk_basis": "commission",  # 2026-12-10: explicit default
         "trade_profit_target_usd": 100.0,
         "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
         "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
@@ -115,6 +120,7 @@ APPROVED_LIMITS = {
         "allowed_symbols": ["*"], "limit_orders_only": True, "capital_usd": 5000.0,
         "daily_profit_target_usd": 100.0, "daily_target_action": "flatten",
         "daily_target_basis": "net_of_liquidation",
+        "net_reward_risk_basis": "commission",  # 2026-12-10: explicit default
         "max_daily_loss": 50.0, "max_drawdown_usd": 500.0, "max_order_value": 4750.0,
         "max_position_size_pct_of_portfolio": 95.0, "max_quantity_per_order": 2000,
         "max_orders_per_day": 8, "max_open_orders": 1, "max_risk_per_trade_pct": 0.5,

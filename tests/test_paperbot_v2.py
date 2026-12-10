@@ -452,6 +452,115 @@ class PortfolioControllerTest(unittest.TestCase):
             self.assertIn(key, snap)
 
 
+class CorrectionFixesTest(unittest.TestCase):
+    """Fixes from docs/STRATEGY_CORRECTION_REPORT.md (2026-12-10)."""
+
+    def test_one_position_per_symbol_across_strategies(self):
+        ctl = PortfolioController(cfg(max_open_positions=4))
+        ctl.start_session(dt.date(2025, 6, 2))
+        a = ctl.request_entry("vwap_momentum", "AAA", 10, 100.0, 99.0)
+        self.assertTrue(a.approved)
+        self.assertEqual(ctl.request_entry("momentum_pullback", "AAA", 10, 100.0, 99.0).code,
+                         "duplicate_symbol")  # pending in another strategy
+        ctl.fill_entry(a.order_id, 10, 100.0)
+        self.assertEqual(ctl.request_entry("momentum_pullback", "AAA", 10, 100.0, 99.0).code,
+                         "duplicate_symbol")  # held by another strategy
+        self.assertTrue(ctl.request_entry("momentum_pullback", "BBB", 10, 100.0, 99.0).approved)
+
+    def test_session_reset_skips_us_market_holidays(self):
+        from paperbot.core.portfolio import us_trading_day
+        from paperbot.market import market_calendar
+        holiday = next((d for d in (dt.date(2026, 11, 26), dt.date(2026, 12, 25), dt.date(2026, 7, 3))
+                        if market_calendar.session(d).kind == "holiday"), None)
+        if holiday is None:
+            self.skipTest("market_calendar.json covers none of the sample holidays")
+        self.assertFalse(us_trading_day(holiday))
+        ctl = PortfolioController(cfg())
+        self.assertFalse(ctl.start_session(holiday))
+        self.assertTrue(us_trading_day(dt.date(2025, 6, 2)))  # outside coverage: Monday counts
+        self.assertFalse(us_trading_day(dt.date(2025, 6, 7)))  # outside coverage: Saturday
+
+    def test_risk_check_releases_cash_after_an_exit(self):
+        t = dt.datetime(2025, 6, 2, 10, 0, tzinfo=ET)
+        rules = {"max_daily_loss_usd": 500, "no_entries_before": "09:45", "no_entries_after": "15:30"}
+        first = {"time": t, "symbol": "AAA", "qty": 40, "entry": 100.0, "stop": 99.0,
+                 "exit_time": t.replace(hour=10, minute=30)}
+        second = {"time": t.replace(hour=11), "symbol": "BBB", "qty": 40, "entry": 100.0, "stop": 99.0}
+        v = risk_check.check([first, second], rules, cash=5000, account=5000)
+        self.assertEqual([x["verdict"] for x in v], ["PASS", "PASS"])
+        still_open = {**first, "exit_time": t.replace(hour=12)}
+        self.assertIn("cash", risk_check.check([still_open, second], rules, 5000, 5000)[1]["reasons"])
+
+    def test_research_config_follows_rules_json_portfolio(self):
+        from paperbot.research import harness
+        r = rules()
+        r["portfolio"]["capital_usd"] = 8000.0
+        r["portfolio"]["costs"]["slippage_bps"] = 3.0
+        c = harness.research_config(r, 2)
+        self.assertEqual(c["starting_capital"], 8000.0)
+        self.assertEqual((c["execution"]["half_spread_bps"], c["execution"]["slippage_bps"]), (4.0, 6.0))
+
+    def test_corrected_breakout_job_is_not_contradictory(self):
+        from paperbot.research import harness
+        job = next(j for j in harness.matrix(rules()) if j["id"] == "C-momentum_pullback-breakout-corrected")
+        types = [b["type"] for b in harness.variant_rules(rules(), job)["strategies"]["momentum_pullback"]["entry"]]
+        self.assertIn("new_high_of_day", types)
+        self.assertNotIn("pullback_depth", types)  # needs bars after the high: never a new high
+        self.assertNotIn("pullback_recovery", types)
+
+
+class NetRewardRiskTest(unittest.TestCase):
+    """risk.net_reward_risk_basis: legacy "commission" vs research-only "all_costs"."""
+
+    def limits(self, basis, threshold):
+        import dataclasses
+        lim = profiles.load("vwap_momentum", config=LIMITS).limits  # costs: 0.005/sh, min 1, 4 bps
+        return dataclasses.replace(lim, net_reward_risk_basis=basis, min_net_reward_risk=threshold,
+                                   trade_target_r=2.0)
+
+    def test_hand_computed_all_costs_ratio(self):
+        from paperbot.core.sizing import net_reward_risk
+        ratio, reward, loss = net_reward_risk(self.limits("all_costs", 1.5), 25, 100.0, 99.0)
+        # R_exec = 25 x 1 + 1.00 entry fee = 26; reward = 2 x 26 = 52 (already net at the target)
+        # loss = 26 + 25 x 99 x 0.0004 (stop slippage 0.99) + 1.00 exit fee = 27.99
+        self.assertAlmostEqual(reward, 52.0)
+        self.assertAlmostEqual(loss, 27.99, places=2)
+        self.assertAlmostEqual(ratio, 52.0 / 27.99, places=4)
+
+    def test_threshold_is_enforced_on_the_corrected_basis(self):
+        from paperbot.core.sizing import reward_risk_problem
+        # legacy: (2 x 25 - 2.00) / 25 = 1.92 passes 1.9; corrected 1.858 must be refused
+        self.assertIsNone(reward_risk_problem(self.limits("commission", 1.9), 25, 100.0, 99.0))
+        why = reward_risk_problem(self.limits("all_costs", 1.9), 25, 100.0, 99.0)
+        self.assertRegex(why, r"net reward/risk 1\.86 < 1\.9 \(all costs")
+        self.assertIsNone(reward_risk_problem(self.limits("all_costs", 1.85), 25, 100.0, 99.0))
+        # a tighter stop makes fixed costs a larger share of R: 9.50 / 6.75 = 1.41 < 1.5
+        self.assertIsNotNone(reward_risk_problem(self.limits("all_costs", 1.5), 25, 100.0, 99.85))
+
+    def test_legacy_basis_is_unchanged(self):
+        from paperbot.core.sizing import reward_risk_problem
+        lim = self.limits("commission", 1.93)
+        self.assertRegex(reward_risk_problem(lim, 25, 100.0, 99.0), r"net reward/risk 1\.92 < 1\.93")
+        self.assertEqual(profiles.load("trend_join_optimized", config=LIMITS).limits.net_reward_risk_basis,
+                         "commission")
+
+    def test_all_costs_basis_is_research_only(self):
+        r = rules()
+        r["strategies"]["trend_join_optimized"]["risk"]["net_reward_risk_basis"] = "all_costs"
+        r["strategies"]["vwap_momentum"]["risk"]["net_reward_risk_basis"] = "all_costs"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rules.json"
+            path.write_text(json.dumps(r), encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, "research-only"):
+                profiles.load("trend_join_optimized", path, LIMITS)
+            self.assertEqual(profiles.load("vwap_momentum", path, LIMITS).limits.net_reward_risk_basis,
+                             "all_costs")
+            r["strategies"]["vwap_momentum"]["risk"]["net_reward_risk_basis"] = "gross"
+            path.write_text(json.dumps(r), encoding="utf-8")
+            with self.assertRaisesRegex(ConfigError, "net_reward_risk_basis must be one of"):
+                profiles.load("vwap_momentum", path, LIMITS)
+
+
 # ---------------------------------------------------------------- replay consistency
 
 class FakeBars:

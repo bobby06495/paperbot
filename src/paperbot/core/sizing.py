@@ -120,14 +120,42 @@ def _size_mapped(symbol: str, signal: dict, limits: Limits, limit: float, named:
                        good_till=good_till)
 
 
+def net_reward_risk(limits: Limits, quantity: int, limit: float, stop: float) -> tuple[float, float, float]:
+    """(ratio, net reward, net loss at the stop) under risk.net_reward_risk_basis
+    "all_costs", at the worst-case entry fill (the limit price):
+
+      R_exec  = qty x (limit - stop) + entry commission   (the R take_profit_r scales: it
+                uses IBKR avgCost, which includes the buy commission)
+      reward  = trade_target_r x R_exec                    (take_profit_r exits where this
+                is NET of exit commission and exit slippage: no cost is subtracted again)
+      loss    = R_exec + qty x stop x exit_slippage_bps + exit commission at that fill
+
+    Entry spread/slippage are inside the limit price; the exit spread is modelled by
+    exit_slippage_bps (CostModel). Each cost is counted exactly once."""
+    costs = limits.costs
+    entry_fee = costs.per_order(quantity, limit)
+    r_exec = quantity * (limit - stop) + entry_fee
+    stop_fill = stop * (1 - costs.exit_slippage_bps / 10_000)
+    loss = r_exec + quantity * (stop - stop_fill) + costs.per_order(quantity, stop_fill)
+    reward = limits.trade_target_r * r_exec
+    return reward / loss, reward, loss
+
+
 def reward_risk_problem(limits: Limits, quantity: int, limit: float, stop: float) -> str | None:
-    """Why the trade's net reward/risk is too low, or None: (trade_target_r x R -
-    round-trip costs) / R must reach min_net_reward_risk (both from rules.json)."""
+    """Why the trade's net reward/risk is too low, or None. Basis "commission" (legacy,
+    live): (trade_target_r x R - round-trip commission) / R >= min_net_reward_risk. Basis
+    "all_costs" (research only): net_reward_risk() >= min_net_reward_risk."""
     if limits.trade_target_r is None or limits.min_net_reward_risk is None:
         return None
     risk = quantity * (limit - stop)
     if risk <= 0:
         return "no risk distance"
+    if getattr(limits, "net_reward_risk_basis", "commission") == "all_costs":
+        ratio, reward, loss = net_reward_risk(limits, quantity, limit, stop)
+        if ratio < limits.min_net_reward_risk:
+            return (f"net reward/risk {ratio:.2f} < {limits.min_net_reward_risk:g} (all costs: "
+                    f"net reward {reward:.2f} vs net loss at stop {loss:.2f})")
+        return None
     fees = round_trip_commission(quantity, limit, limits.costs)
     ratio = (limits.trade_target_r * risk - fees) / risk
     if ratio < limits.min_net_reward_risk:

@@ -144,7 +144,7 @@ def spy_regimes(provider, days: list[str]) -> dict[str, dict]:
 
 
 def analyse_run(run_dir: Path, provider=None, regimes: dict | None = None,
-                cost_split=(2.0, 2.0)) -> dict:
+                cost_split=(2.0, 2.0), target_usd: float = 100.0, loss_usd: float = 50.0) -> dict:
     """Every research metric of one run. cost_split: (half_spread_bps, slippage_bps) used
     to split the simulated slippage_cost column into spread and slippage."""
     trades = [t for t in read_csv(run_dir / "trades.csv") if t.get("status") == "closed"]
@@ -164,8 +164,9 @@ def analyse_run(run_dir: Path, provider=None, regimes: dict | None = None,
     out["daily_mean"] = round(statistics.mean(pnl), 2) if pnl else None
     out["daily_sd"] = round(statistics.pstdev(pnl), 2) if pnl else None
     out["daily_mean_ci95"] = bootstrap_ci(pnl)
-    out["days_net_ge_100"] = sum(1 for p in pnl if p >= 100 - 1e-9)
-    out["days_net_le_minus_50"] = sum(1 for p in pnl if p <= -50 + 1e-9)
+    # key names kept for report continuity; thresholds come from rules.json portfolio
+    out["days_net_ge_100"] = sum(1 for p in pnl if p >= target_usd - 1e-9)
+    out["days_net_le_minus_50"] = sum(1 for p in pnl if p <= -loss_usd + 1e-9)
     out["worst_day"] = round(min(pnl), 2) if pnl else None
     out["best_day"] = round(max(pnl), 2) if pnl else None
     hold = [_f(t["holding_minutes"]) for t in trades if t["holding_minutes"] != ""]

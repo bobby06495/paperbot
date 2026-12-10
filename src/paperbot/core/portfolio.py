@@ -250,6 +250,14 @@ def load_portfolio_config(rules: dict, rules_name: str = "rules.json") -> Portfo
 
 # ---------------------------------------------------------------- the controller
 
+def us_trading_day(day: dt.date) -> bool:
+    """A US equity session per market/market_calendar.py (holidays excluded); a date the
+    calendar does not cover falls back to Monday-Friday."""
+    from paperbot.market import market_calendar
+    s = market_calendar.session(day)
+    return s.trading if s.kind != "unknown" else day.weekday() < 5
+
+
 @dataclasses.dataclass
 class Decision:
     approved: bool
@@ -264,7 +272,7 @@ REJECTIONS = {
     "daily_loss_halt": "the daily loss limit halted entries until the next session",
     "research_only_violation": "a live (non-simulated) request reached the research controller",
     "max_open_positions": "the portfolio already holds max_open_positions positions (incl. pending)",
-    "duplicate_symbol": "that strategy already holds or is buying the symbol",
+    "duplicate_symbol": "a strategy already holds or is buying the symbol",
     "insufficient_cash": "available cash after pending entries and costs buys less than one share",
     "strategy_allocation": "the strategy's deployed + pending capital is at its allocation cap",
     "daily_risk_budget": "the risk to the stop exceeds what is left of today's loss budget",
@@ -283,7 +291,7 @@ class PortfolioController:
         if not simulated:
             raise ConfigError(REJECTIONS["research_only_violation"])
         self.cfg, self.state_path = cfg, state_path
-        self.is_trading_day = is_trading_day or (lambda d: d.weekday() < 5)
+        self.is_trading_day = is_trading_day or us_trading_day
         loaded = self._load() if state_path is not None else None
         self.s = loaded or {
             "session": None, "cash": cfg.capital_usd, "starting_capital": cfg.capital_usd,
@@ -427,7 +435,10 @@ class PortfolioController:
         if not (isinstance(qty, int) and qty > 0 and limit > 0 and 0 < stop < limit):
             return Decision(False, 0, "invalid_request", REJECTIONS["invalid_request"])
         key = self._key(strategy, symbol)
-        if key in self.positions or any(o["key"] == key for o in self.pending.values()):
+        # one position per SYMBOL across every strategy: two strategies holding the same
+        # stock would double the single-name exposure the per-position cap is meant to limit
+        if (any(p["symbol"] == symbol for p in self.positions.values())
+                or any(o["symbol"] == symbol for o in self.pending.values())):
             return Decision(False, 0, "duplicate_symbol", REJECTIONS["duplicate_symbol"])
         if len(self.positions) + len(self.pending) >= self.cfg.max_open_positions:
             return Decision(False, 0, "max_open_positions", REJECTIONS["max_open_positions"])

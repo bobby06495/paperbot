@@ -27,7 +27,13 @@ def check(entries: list[dict], rules: dict, cash: float, account: float) -> list
     out, used_loss, n, cash_left = [], 0.0, 0, cash
     before = dt.time.fromisoformat(rules.get("no_entries_before", "09:45"))
     after = dt.time.fromisoformat(rules.get("no_entries_after", "15:30"))
+    open_lots: list[tuple] = []  # (exit time, notional) of PASSed entries that hold cash
     for e in entries:
+        # an earlier PASSed entry that has already exited gives its cash back (the original
+        # tool checks a batch of new orders; over a simulated day the cash is released)
+        for lot in [x for x in open_lots if x[0] is not None and x[0] <= e["time"]]:
+            cash_left += lot[1]
+            open_lots.remove(lot)
         reasons = []
         qty, entry, stop = e["qty"], e["entry"], e.get("stop")
         notional = qty * entry + e.get("commission", 0.0)
@@ -60,6 +66,7 @@ def check(entries: list[dict], rules: dict, cash: float, account: float) -> list
             n += 1
             used_loss += loss or 0.0
             cash_left -= notional
+            open_lots.append((e.get("exit_time"), notional))
         out.append({"symbol": e["symbol"], "time": e["time"].isoformat(), "verdict": verdict,
                     "reasons": reasons})
     return out

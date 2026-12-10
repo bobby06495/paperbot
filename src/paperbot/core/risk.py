@@ -182,6 +182,13 @@ class Limits:
     # the live behaviour) or "net_of_liquidation" (that change less the ESTIMATED cost of
     # closing every open position; used by the backtest/research simulator).
     daily_target_basis: str = "equity"
+    # How the min_net_reward_risk entry check counts costs. "commission" (legacy, the live
+    # behaviour): (trade_target_r x R - round-trip commission) / R. "all_costs" (research
+    # only, core/profile.py refuses it on a live-eligible strategy): the take_profit_r
+    # reward is already net of every cost, so reward = trade_target_r x R_exec and the
+    # loss at the stop adds the stop's exit slippage and exit commission
+    # (core/sizing.reward_risk_problem).
+    net_reward_risk_basis: str = "commission"
 
     def mapped_investment(self) -> float | None:
         """The investment mapped to trade_profit_target_usd (load_limits guarantees it
@@ -320,9 +327,10 @@ RULES_OPTIONAL = {"max_risk_per_trade_pct": float, "max_position_size_pct_of_por
 # Structured optional keys of the risk section (parsed by _investment_table / _costs /
 # _position_sizing; daily_target_action is one of DAILY_TARGET_ACTIONS).
 RULES_STRUCTURED = ("investment_by_trade_target_usd", "costs", "position_sizing",
-                    "daily_target_action", "daily_target_basis")
+                    "daily_target_action", "daily_target_basis", "net_reward_risk_basis")
 DAILY_TARGET_ACTIONS = ("flatten", "halt_new_entries")
 DAILY_TARGET_BASES = ("equity", "net_of_liquidation")
+NET_REWARD_RISK_BASES = ("commission", "all_costs")
 
 
 def _position_sizing(where: str, raw) -> PositionSizing:
@@ -481,6 +489,13 @@ def load_limits(config: dict, rules_path: Path, strategy: str) -> Limits:
             raise ConfigError(f"{where} daily_target_basis must be one of "
                               f"{', '.join(DAILY_TARGET_BASES)}, got {risk['daily_target_basis']!r}")
         values["daily_target_basis"] = risk["daily_target_basis"]
+    if "net_reward_risk_basis" in risk:
+        if risk["net_reward_risk_basis"] not in NET_REWARD_RISK_BASES:
+            raise ConfigError(f"{where} net_reward_risk_basis must be one of "
+                              f"{', '.join(NET_REWARD_RISK_BASES)}, got {risk['net_reward_risk_basis']!r}")
+        if risk["net_reward_risk_basis"] == "all_costs" and risk.get("costs") is None:
+            raise ConfigError(f"{where}: net_reward_risk_basis all_costs needs a costs object")
+        values["net_reward_risk_basis"] = risk["net_reward_risk_basis"]
     if values.get("min_net_reward_risk") is not None and values.get("trade_target_r") is None:
         raise ConfigError(f"{where}: min_net_reward_risk needs trade_target_r")
     if values.get("trade_target_r") is not None and values.get("costs") is None:
