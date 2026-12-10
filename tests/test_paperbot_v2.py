@@ -649,6 +649,25 @@ class DefectClosureTest(unittest.TestCase):
         self.assertLessEqual(out["max_planned_risk_vs_cap"], 1.0)
 
 
+class LedgerDuplicateTest(unittest.TestCase):
+    """Engine ledger defect (docs/TREND_JOIN_DYNAMIC_ENHANCEMENT_REPORT.md): a partly filled entry
+    whose bracket stop fires, then fills the rest in a later bar, used to list the same trade twice."""
+
+    def test_partial_entry_refilled_after_stop_is_one_ledger_row(self):
+        thin = [(101.5, 101.6, 101.0, 101.2, 1000), (101.3, 101.4, 101.0, 101.1, 1000),
+                (101.2, 101.3, 101.0, 101.1, 1000), (101.1, 101.2, 101.0, 101.1, 1000)]
+        r = F.simulate(F.scenario(after={"AAA": thin}))
+        ids = [t["trade_id"] for t in r.trades]
+        self.assertEqual(len(ids), len(set(ids)), "a trade appears twice in the ledger")
+        buys = [f for f in r.fills if f["side"] == "BUY"]
+        sells = [f for f in r.fills if f["side"] == "SELL"]
+        self.assertGreater(len(buys), 1, "the scenario must refill the entry after the stop")
+        self.assertEqual(sum(t["quantity"] for t in r.trades), sum(f["quantity"] for f in buys))
+        self.assertEqual(sum(f["quantity"] for f in buys), sum(f["quantity"] for f in sells))
+        net = sum(t["net_pnl"] for t in r.trades)
+        self.assertAlmostEqual(r.final_equity, F.cfg()["starting_capital"] + net, places=1)
+
+
 # ---------------------------------------------------------------- replay consistency
 
 class FakeBars:

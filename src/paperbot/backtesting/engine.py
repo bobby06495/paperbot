@@ -1147,7 +1147,12 @@ class Simulator:
         self.open_trade.pop(symbol, None)
         trade = self.trades[pos.trade_id]
         trade.exit_time = when
-        self.closed.append(trade)
+        # A trade closes once in the ledger. A partly filled entry can re-open the same trade
+        # after its bracket stop already closed it (the rest of the entry fills in a later bar,
+        # same trade id); the trade object is cumulative, so it is listed once and its exit
+        # time is that of the final close. Fills, cash and equity are unaffected.
+        if trade not in self.closed:
+            self.closed.append(trade)
         self._context(trade)
         self.event("trade_closed", symbol=symbol, trade_id=trade.trade_id)
 
@@ -1182,7 +1187,9 @@ class Simulator:
             strategy_log.append(f"... {self.capture.dropped} more lines not kept")
         return SimResult(
             orders=[_order_row(o) for o in orders], fills=self.fills,
-            trades=[_trade_row(t, None, self.profile.key) for t in self.closed],
+            # a trade that re-opened after a close and is still open is listed once, as open
+            trades=[_trade_row(t, None, self.profile.key) for t in self.closed
+                    if t not in open_trades],
             open_trades=[_trade_row(t, self.positions[t.symbol], self.profile.key) for t in open_trades],
             equity=self.equity_rows, daily=self.daily_rows, events=self.events,
             trade_context=self.trade_context, funnel=self.funnel, watchlists=self.watchlists,
