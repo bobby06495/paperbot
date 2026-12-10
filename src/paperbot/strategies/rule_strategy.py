@@ -44,7 +44,7 @@ from pathlib import Path
 from ib_async import IB
 
 from paperbot import paths
-from paperbot.blocks.context import RESULT_DEFAULTS, EvalContext, Fail
+from paperbot.blocks.context import RESULT_DEFAULTS, DataFail, EvalContext, Fail
 from paperbot.core import market_data as md
 from paperbot.core import orders, selector
 from paperbot.core import profile as profiles
@@ -90,7 +90,7 @@ def load_profile() -> profiles.StrategyProfile:
         config = json.loads(CONFIG_FILE.read_text())
         key = ACTIVE or selector.unattended_key(RULES_FILE)
         try:
-            configure(profiles.load(key, RULES_FILE, config))
+            configure(profiles.ensure_live_allowed(profiles.load(key, RULES_FILE, config)))
         except profiles.ConfigError as e:
             log.error("ALERT refusing to start: %s", e)
             raise SystemExit(f"Refusing to start: {e}") from None
@@ -405,6 +405,12 @@ def _log_safety(result: dict):
         f.write(json.dumps(result, default=str) + "\n")
 
 
+# Research funnel attribution of the latest evaluate() failure (block type, its role and
+# whether it was missing data). Kept outside the result so the result (and the safety log)
+# is unchanged; read by the backtest simulator right after evaluate(). Never decides anything.
+LAST_FAILURE: dict = {}
+
+
 def evaluate(ib: IB, symbol: str, profile: profiles.StrategyProfile, now: dt.datetime) -> dict:
     """Run the profile's entry blocks for one symbol, in order.
 
@@ -413,6 +419,7 @@ def evaluate(ib: IB, symbol: str, profile: profiles.StrategyProfile, now: dt.dat
     failing one ("FAIL ..."). On a pass the stop block sets "stop". Each result is
     also appended to the safety log.
     """
+    LAST_FAILURE.clear()
     result = {"symbol": symbol, "time": now.isoformat(timespec="seconds"),
               **RESULT_DEFAULTS, "reasons": []}
     reasons = result["reasons"]
@@ -437,6 +444,12 @@ def evaluate(ib: IB, symbol: str, profile: profiles.StrategyProfile, now: dt.dat
         block = profile.stop
         result["stop"] = profile.stop.compute(ctx)
     except Fail as failure:
+        # research funnel attribution (never changes the decision): which block failed,
+        # its role (safety / setup / trigger, "stop" for the stop block) and whether
+        # the failure was missing data rather than a rejection
+        LAST_FAILURE.update(symbol=symbol, block=getattr(block, "type", None),
+                            role="stop" if block is profile.stop else getattr(block, "role", None),
+                            data=isinstance(failure, DataFail))
         return done(str(failure))
     except Exception as e:  # noqa: BLE001 - a broken block fails the symbol, not the pass
         name = getattr(block, "type", "block")

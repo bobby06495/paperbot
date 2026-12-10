@@ -701,7 +701,10 @@ class MarketData:
         if bar not in BAR_MINUTES:
             raise DataError(f"unsupported intraday bar size {bar!r}")
         self.provider, self.bar = provider, bar
-        self.cache = None if (provider.synthetic or cache_root is None) else \
+        # an "uncached" provider (research/cache_provider.CacheOnlyProvider) already reads
+        # the cache read-only: no DataCache writer on top of it
+        self.cache = None if (provider.synthetic or cache_root is None
+                              or getattr(provider, "uncached", False)) else \
             DataCache(cache_root, provider, refresh, bar)
         self.quality = DataQuality(provider=provider.name, synthetic=provider.synthetic, bar=bar)
         self.hashes: dict[str, str] = {}

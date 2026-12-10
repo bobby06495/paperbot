@@ -56,7 +56,11 @@ DEFAULT_TOP_N = 100
 DEFAULT_FALLBACK = "universe.txt"
 DEFAULT_MIN_GAP = 3.0
 DEFAULT_MIN_PRICE = 3.0
-WATCHLIST_KEYS = {"source", "index", "indexes", "top_n", "fallback_file"}
+WATCHLIST_KEYS = {"source", "index", "indexes", "top_n", "fallback_file", "scanner"}
+# How the BACKTEST/research simulator ranks the daily watchlist (rules.json universe.scanner).
+# The live morning prefilter always ranks by gap; a strategy using another ranking is
+# research-only (core/profile.py refuses to start research_only strategies live).
+SCANNER_RANKS = ("gap", "relative_strength")
 
 
 def label(indexes) -> str:
@@ -122,6 +126,19 @@ def validate(where: str, value: dict) -> dict:
     top_n = value.get("top_n", DEFAULT_TOP_N)
     if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
         raise ConfigError(f"{where}.top_n must be a whole number of at least 1, got {top_n!r}")
+    scanner = value.get("scanner")
+    if scanner is not None:
+        if not isinstance(scanner, dict) or scanner.get("rank_by") not in SCANNER_RANKS:
+            raise ConfigError(f"{where}.scanner must be an object with rank_by one of "
+                              f"{', '.join(SCANNER_RANKS)}, got {scanner!r}")
+        extra = sorted(set(scanner) - {"rank_by", "lookback_days", "benchmark"})
+        if extra:
+            raise ConfigError(f"{where}.scanner has unknown keys {extra}")
+        lookback = scanner.get("lookback_days", 20)
+        if isinstance(lookback, bool) or not isinstance(lookback, int) or lookback < 1:
+            raise ConfigError(f"{where}.scanner.lookback_days must be a whole number >= 1")
+        if not isinstance(scanner.get("benchmark", "SPY"), str):
+            raise ConfigError(f"{where}.scanner.benchmark must be a ticker")
     fallback = value.get("fallback_file", DEFAULT_FALLBACK)
     if not isinstance(fallback, str) or not fallback.strip():
         raise ConfigError(f"{where}.fallback_file must be a file name in config/, got {fallback!r}")

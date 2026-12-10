@@ -29,6 +29,11 @@ A section's keys:
   entry_reason            order note, formatted with the signal: {label} {stop} {gap} {rvol} {price}
   state_dir               under logs/; default "strategies/<key>" ("." = logs/ itself)
   max_entries_per_symbol_per_day   default 1 (re-entries after an exit, same day)
+  research_only           true: backtest/research only. The live bot (selector, engine,
+                          scheduled pass) refuses to start it; see ensure_live_allowed().
+  enabled                 false: left out of the research comparison (strategy_selection);
+                          default true. Does not affect a strategy the live bot runs.
+  hypothesis              text: the research hypothesis the strategy tests (reports only)
 
 On an early-close day (market/market_calendar.py) for_session() returns a copy whose
 times at or after the early close keep their distance to it: force_close_et 15:51
@@ -52,7 +57,8 @@ HOLDINGS = ("intraday", "multi_day")
 MODES = ("continuous", "scheduled")
 SECTION_KEYS = {"label", "summary", "timeframe", "holding", "universe", "time_filter", "entry",
                 "stop", "manage", "exit", "risk", "order_ref", "modes", "entry_reason",
-                "state_dir", "max_entries_per_symbol_per_day"}
+                "state_dir", "max_entries_per_symbol_per_day", "research_only", "enabled",
+                "hypothesis"}
 REQUIRED_KEYS = ("label", "timeframe", "holding", "universe", "time_filter", "entry", "stop",
                  "exit", "risk")
 
@@ -103,6 +109,9 @@ class StrategyProfile:
     state_dir: Path
     raw: dict = dataclasses.field(repr=False, compare=False)
     max_entries_per_symbol_per_day: int = 1
+    research_only: bool = False
+    enabled: bool = True
+    hypothesis: str = ""
 
     @property
     def bar(self) -> dt.timedelta:
@@ -340,6 +349,19 @@ def load(key: str, rules_path: Path | None = None, config: dict | None = None) -
         raise ConfigError(f"{where}.max_entries_per_symbol_per_day must be a whole number "
                           f"1-20, got {max_entries!r}")
 
+    flags = {}
+    for flag, default in (("research_only", False), ("enabled", True)):
+        value = section.get(flag, default)
+        if not isinstance(value, bool):
+            raise ConfigError(f"{where}.{flag} must be true or false, got {value!r}")
+        flags[flag] = value
+    hypothesis = section.get("hypothesis", "")
+    if not isinstance(hypothesis, str):
+        raise ConfigError(f"{where}.hypothesis must be text")
+    if (section.get("universe") or {}).get("scanner") and not flags["research_only"]:
+        raise ConfigError(f"{where}.universe.scanner is simulated only (the live prefilter ranks "
+                          "by gap): set research_only true")
+
     if config is None:
         config = json.loads(paths.CONFIG_FILE.read_text())
     limits = load_limits(config, rules_path, key)
@@ -349,7 +371,22 @@ def load(key: str, rules_path: Path | None = None, config: dict | None = None) -
         time_filter=time_filter, entry=entry, stop=stop, manage=manage, exit=exits,
         limits=limits, order_ref=order_ref, modes=tuple(modes), entry_reason=reason,
         state_dir=(paths.LOGS_DIR / state_dir).resolve(), raw=section,
-        max_entries_per_symbol_per_day=max_entries)
+        max_entries_per_symbol_per_day=max_entries, research_only=flags["research_only"],
+        enabled=flags["enabled"], hypothesis=hypothesis)
+
+
+class ResearchOnlyError(ConfigError):
+    """A research_only strategy was about to run in the live (paper) bot."""
+
+
+def ensure_live_allowed(profile: StrategyProfile) -> StrategyProfile:
+    """Research-only enforcement for every live start path (selector.choose, require,
+    the scheduled pass, rule_strategy.load_profile): a strategy marked research_only is
+    backtested and simulated only, never run by the bot that sends orders."""
+    if profile.research_only:
+        raise ResearchOnlyError(f"strategy {profile.key} is research_only: it can be backtested "
+                                "(paperbot-backtest / paperbot.research) but never run by the bot")
+    return profile
 
 
 def load_all(rules_path: Path | None = None, config: dict | None = None) -> dict[str, StrategyProfile]:
@@ -371,7 +408,7 @@ def require(key: str, rules_path: Path | None = None, config: dict | None = None
     stops the process before it connects or trades."""
     from paperbot.core.common import log
     try:
-        return load(key, rules_path, config)
+        return ensure_live_allowed(load(key, rules_path, config))
     except ConfigError as e:
         log.error("ALERT refusing to start: %s", e)
         raise SystemExit(f"Refusing to start: {e}") from None

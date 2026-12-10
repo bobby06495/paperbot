@@ -42,7 +42,10 @@ FIVE_K = {"capital_usd": 5000.0, "daily_profit_target_usd": 100.0,
           "max_order_value": 1250.0, "max_position_size_pct_of_portfolio": 25.0,
           "max_daily_loss": 50.0, "max_drawdown_usd": 500.0,
           # 2026-11-19: daily_target_action became configurable; these keep "flatten"
-          "daily_target_action": "flatten"}
+          "daily_target_action": "flatten",
+          # 2026-12-10: daily_target_basis became configurable; existing strategies keep
+          # the live behaviour ("equity": the change in account value)
+          "daily_target_basis": "equity"}
 APPROVED_LIMITS = {
     "trend_join_long": {
         "allowed_symbols": ["*"], "limit_orders_only": True, **FIVE_K,
@@ -70,6 +73,7 @@ APPROVED_LIMITS = {
         "max_open_orders": 1, "max_risk_per_trade_pct": 1.0, "max_concurrent_positions": 1,
         "max_commission_pct_of_risk": 10.0, "trade_profit_target_usd": 100.0,
         "daily_target_action": "flatten",
+        "daily_target_basis": "equity",  # 2026-12-10: explicit default
         "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
         "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
                            commission_max_pct_of_value=1.0, fees_per_share=0.0,
@@ -90,7 +94,9 @@ APPROVED_LIMITS = {
         "max_position_size_pct_of_portfolio": 95.0, "max_quantity_per_order": 2000,
         "max_orders_per_day": 8, "max_open_orders": 1, "max_risk_per_trade_pct": 0.5,
         "max_concurrent_positions": 1, "max_commission_pct_of_risk": 10.0,
-        "trade_target_r": 2.0, "min_net_reward_risk": 1.8, "trade_profit_target_usd": 100.0,
+        "trade_target_r": 2.0, "min_net_reward_risk": 1.8,
+        "daily_target_basis": "equity",  # 2026-12-10: explicit default
+        "trade_profit_target_usd": 100.0,
         "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
         "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
                            commission_max_pct_of_value=1.0, fees_per_share=0.0,
@@ -100,6 +106,28 @@ APPROVED_LIMITS = {
                                           minimum_position_value_usd=250.0,
                                           allow_partial_allocation=True, allow_leverage=False),
     },
+    # Added 2026-12-10 (Paperbot v2 research request): three RESEARCH-ONLY strategies
+    # (research_only true: the live bot refuses to start them). Same 5,000 USD account
+    # model as trend_join_optimized: risk-adjusted sizing, 0.5% risk per trade, one
+    # position, 2R net target with a 1.5 minimum net reward/risk, daily target 100 USD
+    # (flatten) measured net of the estimated liquidation cost, daily loss 50 USD.
+    **{key: {
+        "allowed_symbols": ["*"], "limit_orders_only": True, "capital_usd": 5000.0,
+        "daily_profit_target_usd": 100.0, "daily_target_action": "flatten",
+        "daily_target_basis": "net_of_liquidation",
+        "max_daily_loss": 50.0, "max_drawdown_usd": 500.0, "max_order_value": 4750.0,
+        "max_position_size_pct_of_portfolio": 95.0, "max_quantity_per_order": 2000,
+        "max_orders_per_day": 8, "max_open_orders": 1, "max_risk_per_trade_pct": 0.5,
+        "max_concurrent_positions": 1, "max_commission_pct_of_risk": 10.0,
+        "trade_target_r": 2.0, "min_net_reward_risk": 1.5,
+        "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
+                           commission_max_pct_of_value=1.0, fees_per_share=0.0,
+                           exit_slippage_bps=4.0),
+        "position_sizing": PositionSizing(mode="risk_adjusted", target_notional_usd=5000.0,
+                                          max_portfolio_exposure_pct=95.0,
+                                          minimum_position_value_usd=250.0,
+                                          allow_partial_allocation=True, allow_leverage=False),
+    } for key in ("vwap_momentum", "relative_strength_momentum", "momentum_pullback")},
     # Fee rule kept at 5% of R: at $5,000 no index-ETF scalp can size (see SKIPPED).
     "equity_mean_reversion": {
         "allowed_symbols": ["*"], "limit_orders_only": True, **FIVE_K,
@@ -128,6 +156,12 @@ SCENARIOS = {  # strategy: (reference prices, stop distances below the ask)
         {"AZTA": 48.22, "MDLZ": 64.11, "MO": 75.54, "INTC": 94.53, "MDT": 92.53,
          "KLAC": 172.66, "ANET": 182.87, "MRSH": 187.90, "MRVL": 240.10, "LRCX": 275.19},
         {"ATR stop 1%": 0.01, "ATR stop 2%": 0.02}),
+    # The research strategies (2026-12-10): the same gappers with ATR / pullback-low /
+    # VWAP stops of a quiet (1%) and a busy (2%) tape.
+    **{key: ({"AZTA": 48.22, "MDLZ": 64.11, "MO": 75.54, "INTC": 94.53, "MDT": 92.53,
+              "KLAC": 172.66, "ANET": 182.87, "MRSH": 187.90, "MRVL": 240.10, "LRCX": 275.19},
+             {"stop 1%": 0.01, "stop 2%": 0.02})
+       for key in ("vwap_momentum", "relative_strength_momentum", "momentum_pullback")},
     # Representative sector-ETF price levels (not quotes) and 2 x ATR stops for a calm
     # (ATR 1.5%) and a volatile (ATR 2.5%) market.
     "macro_swing_etf": (

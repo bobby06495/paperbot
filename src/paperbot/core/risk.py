@@ -178,6 +178,10 @@ class Limits:
     # own stops, targets and the end-of-day close).
     daily_target_action: str = "flatten"
     position_sizing: "PositionSizing | None" = None  # None = the classic min-of-caps sizing
+    # What the daily target/loss latch compares: "equity" (the change in account value,
+    # the live behaviour) or "net_of_liquidation" (that change less the ESTIMATED cost of
+    # closing every open position; used by the backtest/research simulator).
+    daily_target_basis: str = "equity"
 
     def mapped_investment(self) -> float | None:
         """The investment mapped to trade_profit_target_usd (load_limits guarantees it
@@ -316,8 +320,9 @@ RULES_OPTIONAL = {"max_risk_per_trade_pct": float, "max_position_size_pct_of_por
 # Structured optional keys of the risk section (parsed by _investment_table / _costs /
 # _position_sizing; daily_target_action is one of DAILY_TARGET_ACTIONS).
 RULES_STRUCTURED = ("investment_by_trade_target_usd", "costs", "position_sizing",
-                    "daily_target_action")
+                    "daily_target_action", "daily_target_basis")
 DAILY_TARGET_ACTIONS = ("flatten", "halt_new_entries")
+DAILY_TARGET_BASES = ("equity", "net_of_liquidation")
 
 
 def _position_sizing(where: str, raw) -> PositionSizing:
@@ -471,6 +476,11 @@ def load_limits(config: dict, rules_path: Path, strategy: str) -> Limits:
             raise ConfigError(f"{where} daily_target_action must be one of "
                               f"{', '.join(DAILY_TARGET_ACTIONS)}, got {risk['daily_target_action']!r}")
         values["daily_target_action"] = risk["daily_target_action"]
+    if "daily_target_basis" in risk:
+        if risk["daily_target_basis"] not in DAILY_TARGET_BASES:
+            raise ConfigError(f"{where} daily_target_basis must be one of "
+                              f"{', '.join(DAILY_TARGET_BASES)}, got {risk['daily_target_basis']!r}")
+        values["daily_target_basis"] = risk["daily_target_basis"]
     if values.get("min_net_reward_risk") is not None and values.get("trade_target_r") is None:
         raise ConfigError(f"{where}: min_net_reward_risk needs trade_target_r")
     if values.get("trade_target_r") is not None and values.get("costs") is None:

@@ -293,7 +293,7 @@ def run(gate: str, submit: bool) -> int:
 
     cfg = json.loads(paths.CONFIG_FILE.read_text())
     try:  # the saved strategy choice, validated before connecting
-        profile = profiles.load(selector.unattended_key())
+        profile = profiles.ensure_live_allowed(profiles.load(selector.unattended_key()))
     except profiles.ConfigError as e:
         log.error("ALERT refusing to start: %s", e)
         raise SystemExit(f"Refusing to start: {e}") from None

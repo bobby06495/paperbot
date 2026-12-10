@@ -101,6 +101,8 @@ def menu(loaded: dict, current: str | None, header: str, ask: Callable[[str], st
             say(f"  {i}) {key}  [INVALID: {p}]")
             continue
         mark = "   (current)" if key == current else ""
+        if getattr(p, "research_only", False):
+            mark += "   [RESEARCH ONLY - cannot be started]"
         say(f"  {i}) {p.label:<26} {p.summary}{mark}")
         say(f"     {p.menu_line()}")
     if current in loaded and not isinstance(loaded[current], ConfigError):
@@ -147,6 +149,7 @@ def choose(cli_key: str | None = None, interactive: bool = True, assume_yes: boo
         chosen = loaded[key]
         if isinstance(chosen, ConfigError):
             raise chosen
+        profiles.ensure_live_allowed(chosen)
         switch_guard(previous, key, loaded)
         if interactive and not assume_yes:
             say("")

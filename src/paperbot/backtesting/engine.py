@@ -279,6 +279,7 @@ class SimResult:
     final_equity: float
     final_cash: float
     risk_state: dict
+    stage_funnel: dict = field(default_factory=dict)
 
 
 class _CaptureHandler(logging.Handler):
@@ -384,6 +385,13 @@ class Simulator:
         self.capture = _CaptureHandler()
         self._rejected_keys: set = set()
         self._bar_volume_used: dict = {}
+        # research signal funnel: (day, symbol) -> best stage reached, plus rejection counts
+        self._stage: dict[tuple, int] = {}
+        self._reject_counts: dict[str, dict[str, int]] = {
+            "data": {}, "safety": {}, "strategy": {}, "risk": {}, "sizing": {}}
+        self._valid_data: set = set()
+        self._scanned: int = 0
+        self._entries_sent = 0
 
     # ------------------------------------------------------------ helpers
     def _id(self) -> int:
@@ -506,6 +514,7 @@ class Simulator:
             failure = next((r[5:] for r in result["reasons"] if r.startswith("FAIL ")), None)
             key = "pass" if failure is None else check_key(failure)
             self.funnel[key] = self.funnel.get(key, 0) + 1
+            self._record_stage(symbol, result)
             if result["pass"]:
                 self._signals[symbol] = result
             return result
@@ -554,6 +563,77 @@ class Simulator:
                 strat_log.removeHandler(self.capture)
                 strat_log.removeHandler(skips)
 
+    # ------------------------------------------------------------ research signal funnel
+    STAGES = {"safety": 1, "setup": 2, "trigger": 3, "stop": 3}
+
+    def _record_stage(self, symbol: str, result: dict):
+        """Best funnel stage of a symbol-day: 0 data failure / unattributed, 1 failed a
+        safety check, 2 eligible (failed a setup factor), 3 candidate (failed the trigger
+        or the stop), 4 qualified signal. Read-only bookkeeping."""
+        key = (self.now.date(), symbol)
+        if result["pass"]:
+            stage = 4
+        else:
+            why = rule_strategy.LAST_FAILURE if rule_strategy.LAST_FAILURE.get("symbol") == symbol else {}
+            role, block, data = why.get("role"), why.get("block") or "unattributed", why.get("data", False)
+            stage = 0 if data else self.STAGES.get(role, 0)
+            bucket = ("data" if data or role is None
+                      else "safety" if role == "safety" else "strategy")
+            counts = self._reject_counts[bucket]
+            counts[block] = counts.get(block, 0) + 1
+        self._stage[key] = max(self._stage.get(key, -1), stage)
+
+    def stage_funnel(self, days: list[dt.date]) -> dict:
+        stages = list(self._stage.values())
+        at_least = lambda n: sum(1 for v in stages if v >= n)  # noqa: E731
+        bought = [t for t in list(self.trades.values()) + self.closed if t.bought]
+        signal_days = {d for (d, _), v in self._stage.items() if v >= 4}
+        for o in self.rejected:
+            if o.role == "entry":
+                why = (o.reject_reasons or ["?"])[0][:60]
+                self._reject_counts["risk"][why] = self._reject_counts["risk"].get(why, 0) + 1
+        for k, v in self.funnel.items():
+            if k.startswith("skipped: "):
+                self._reject_counts["sizing"][k[9:]] = v
+        return {
+            "definitions": "symbol-day counts: a symbol-day is one symbol on one session; "
+                           "each stage counts symbol-days that reached at least that stage",
+            "sessions": len(days),
+            "universe_symbols": len(self.symbols),
+            "universe_symbol_days": len(self.symbols) * len(days),
+            "scanned_symbol_days": self._scanned,
+            "valid_data_symbol_days": len(self._valid_data),
+            "evaluated_symbol_days": len(stages),
+            "eligible_symbol_days": at_least(2),
+            "candidate_symbol_days": at_least(3),
+            "qualified_symbol_days": at_least(4),
+            "risk_approved_entries": self._entries_sent,
+            "filled_entries": len({t.trade_id for t in bought}),
+            "completed_trades": len(self.closed),
+            "sessions_without_qualified_signal": len(days) - len(signal_days),
+            "rejections": self._reject_counts,
+        }
+
+    def _scanner(self) -> dict:
+        return self.profile.universe.get("scanner") or {"rank_by": "gap"}
+
+    def _relative_strength_rank(self, day: dt.date, symbols: list[str]) -> list[tuple[float, str]]:
+        """Excess return over the scanner lookback, from daily closes BEFORE `day`."""
+        sc = self._scanner()
+        lookback, bench = int(sc.get("lookback_days", 20)), sc.get("benchmark", "SPY")
+        bdaily = self.data.daily(bench)
+        bi = bisect.bisect_left([b.date for b in bdaily], day)
+        if bi < lookback + 1:
+            return []
+        bret = bdaily[bi - 1].close / bdaily[bi - 1 - lookback].close - 1
+        ranked = []
+        for s in symbols:
+            bars, i = self.data.daily(s), self._before(s, day)
+            if i < lookback + 1 or bars[i - 1 - lookback].close <= 0:
+                continue
+            ranked.append(((bars[i - 1].close / bars[i - 1 - lookback].close - 1 - bret) * 100, s))
+        return ranked
+
     # ------------------------------------------------------------ the run
     def plan(self, days: list[dt.date]) -> dict[str, set]:
         """Which symbol-days of intraday data the run needs."""
@@ -591,6 +671,8 @@ class Simulator:
                 self.price_near_threshold.append([day.isoformat(), s, round(bars[i].open, 4)])
             if gap >= min_gap and bars[i].open >= min_price:
                 gaps.append((gap, s))
+        if self._scanner().get("rank_by") == "relative_strength":
+            gaps = self._relative_strength_rank(day, [s for _, s in gaps])
         gaps.sort(key=lambda x: (-x[0], x[1]))
         return [s for _, s in gaps[: int(self.cfg["max_watchlist"])]]
 
@@ -639,6 +721,10 @@ class Simulator:
         if self.ex["reset_drawdown_breaker_next_day"] and self.guard.breaker and self.guard.breaker.tripped:
             self.guard.breaker.reset()
             self.event("drawdown_breaker_reset", note="auto reset (backtest setting)")
+        todays = (self.watchlists.get(day.isoformat(), [])
+                  if self.profile.universe.get("source") == "watchlist" else self.symbols)
+        self._scanned += len(todays)
+        self._valid_data.update((day, s) for s in todays if self.data.day_bars(s, day))
         if self.profile.universe.get("source") == "watchlist":
             symbols = self.watchlists.get(day.isoformat(), [])
             index = index_universe.label(index_universe.indexes_of(self.profile.universe))
@@ -714,7 +800,7 @@ class Simulator:
     def _pass(self, when: dt.datetime):
         self._expire_entries(when)
         self.now = when
-        daily = self._equity() - self._day_start_equity
+        daily = self._daily_pnl()
         was_halted, was_target = self.guard.halted, self.guard.target_hit is True
         self.guard.update_daily_pnl(daily)
         if self.guard.halted and not was_halted:
@@ -732,6 +818,26 @@ class Simulator:
             return
         for request in requests:
             self._handle(request, daily)
+
+    def liquidation_cost(self) -> float:
+        """Estimated cost to close every open position now: commission (the strategy's
+        cost model, else IBKR Fixed) plus the simulated half-spread and slippage."""
+        bps = (self.ex["half_spread_bps"] + self.ex["slippage_bps"]) / 10_000
+        total = 0.0
+        for p in self.positions.values():
+            if p.qty > 0:
+                price = p.last_close or p.avg_cost
+                total += commission_per_side(p.qty, price, self.profile.limits.costs) + p.qty * price * bps
+        return total
+
+    def _daily_pnl(self) -> float:
+        """Today's P&L the risk guard sees: the equity change (default, as live), or with
+        risk.daily_target_basis "net_of_liquidation" the equity change less the estimated
+        cost of liquidating the open positions (an ESTIMATE, not a guaranteed price)."""
+        daily = self._equity() - self._day_start_equity
+        if getattr(self.profile.limits, "daily_target_basis", "equity") == "net_of_liquidation":
+            daily -= self.liquidation_cost()
+        return daily
 
     def _handle(self, request, daily: float):
         if isinstance(request, CancelRequest):
@@ -782,6 +888,7 @@ class Simulator:
                       reason="bracket stop", oca=self._oca(intent.symbol), parent=entry,
                       trade_id=trade_id)
             self.guard.record_order()
+            self._entries_sent += 1
             self.event("entry_sent", symbol=intent.symbol, qty=intent.quantity,
                        limit=intent.limit_price, stop=intent.stop_price)
         else:
@@ -1081,7 +1188,7 @@ class Simulator:
             trade_context=self.trade_context, funnel=self.funnel, watchlists=self.watchlists,
             days=[d.isoformat() for d in days], warnings=self.warnings, strategy_log=strategy_log,
             final_equity=round(self._equity(), 2), final_cash=round(self.cash, 2),
-            risk_state=risk_state)
+            risk_state=risk_state, stage_funnel=self.stage_funnel(days))
 
 
 def _write_json_fast(path: Path, data: dict):

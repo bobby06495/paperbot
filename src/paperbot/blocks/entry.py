@@ -1,7 +1,7 @@
 """Entry checks. Each returns the reason it passed (or None to log nothing) and
 raises Fail(reason) when the symbol does not qualify. Messages start with the
 block's optional label, e.g. "D3 gap 4.1%"."""
-from paperbot.blocks.context import EvalContext, Fail
+from paperbot.blocks.context import DataFail, EvalContext, Fail
 from paperbot.blocks.registry import REQUIRED, Block, register
 from paperbot.core import market_data as md
 from paperbot.indicators import relative_volume, rsi, sma, vwap_bands
@@ -17,6 +17,7 @@ class EntryBlock(Block):
 @register("entry", "min_prior_close")
 class MinPriorClose(EntryBlock):
     """The previous day's close is at least min_usd."""
+    ROLE = "safety"
     PARAMS = {"min_usd": (float, REQUIRED)}
 
     def check(self, ctx):
@@ -29,6 +30,7 @@ class MinPriorClose(EntryBlock):
 @register("entry", "min_price")
 class MinPrice(EntryBlock):
     """The last completed close today is at least min_usd."""
+    ROLE = "safety"
     PARAMS = {"min_usd": (float, REQUIRED)}
 
     def check(self, ctx):
@@ -98,6 +100,7 @@ class AbovePremarketHigh(EntryBlock):
 @register("entry", "new_high_of_day")
 class NewHighOfDay(EntryBlock):
     """The last completed close is above every earlier regular-hours high today."""
+    ROLE = "trigger"
     NEEDS = "intraday"
 
     def check(self, ctx):
@@ -248,6 +251,8 @@ class RelativeStrength(EntryBlock):
     def check(self, ctx):
         ok, why = _relative_strength_factor(ctx, self.benchmark, self.min_pct)
         if not ok:
+            if why.startswith("no "):  # no benchmark bars: missing data, still fails closed
+                raise DataFail(f"{self.prefix}{why}")
             raise Fail(f"{self.prefix}{why}")
         return f"{self.prefix}{why}"
 
@@ -256,6 +261,7 @@ class RelativeStrength(EntryBlock):
 class BreakoutVolume(EntryBlock):
     """Breakout confirmation: the last completed bar traded at least min_ratio x the
     average volume of the earlier bars today."""
+    ROLE = "trigger"
     PARAMS = {"min_ratio": (float, REQUIRED)}
     NEEDS = "intraday"
 
@@ -269,6 +275,7 @@ class BreakoutVolume(EntryBlock):
 @register("entry", "min_dollar_volume")
 class MinDollarVolume(EntryBlock):
     """Liquidity: average daily dollar volume of the lookback_days before today."""
+    ROLE = "safety"
     PARAMS = {"min_usd": (float, REQUIRED), "lookback_days": (int, 20)}
 
     def check(self, ctx):
@@ -282,6 +289,7 @@ class MinDollarVolume(EntryBlock):
 class MaxSpreadBps(EntryBlock):
     """Execution quality: a valid two-sided live quote (none when halted, crossed or
     missing, see md.quote) whose bid-ask spread is at most max_bps of the mid."""
+    ROLE = "safety"
     PARAMS = {"max_bps": (float, REQUIRED)}
 
     def check(self, ctx):

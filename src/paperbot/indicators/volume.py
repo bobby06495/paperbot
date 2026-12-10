@@ -24,3 +24,15 @@ def vwap_bands(bars: list) -> tuple[float, float] | None:
     vwap = sum(p * v for p, v in typical) / volume
     variance = sum(v * (p - vwap) ** 2 for p, v in typical) / volume
     return vwap, variance ** 0.5
+
+
+def vwap_series(bars: list) -> list[float | None]:
+    """Cumulative session VWAP after each bar (typical price, volume-weighted). An entry
+    is None while no volume has traded yet. Uses only bars up to that point, so the
+    i-th value never sees a later bar."""
+    out, pv, vol = [], 0.0, 0.0
+    for b in bars:
+        pv += (b.high + b.low + b.close) / 3 * b.volume
+        vol += b.volume
+        out.append(pv / vol if vol > 0 else None)
+    return out

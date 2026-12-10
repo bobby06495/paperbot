@@ -247,7 +247,8 @@ def run_one(spec: StrategySpec, cfg: dict, provider, *, start: dt.date | None = 
         m.update({"periods": per, "monthly": metrics.monthly(result.daily),
                   "by_symbol": metrics.breakdown(result.trades, "symbol"),
                   "by_exit_reason": metrics.breakdown(result.trades, "exit_reason"),
-                  "funnel": result.funnel, "stress": stress_result, "definitions": metrics.DEFINITIONS,
+                  "funnel": result.funnel, "stage_funnel": result.stage_funnel,
+                  "stress": stress_result, "definitions": metrics.DEFINITIONS,
                   "benchmark_symbol": bench_symbol,
                   "benchmark_series": ([[bench[0].date.isoformat(), bench[0].open]]
                                        + [[b.date.isoformat(), b.close] for b in bench]) if bench else []})

@@ -23,6 +23,12 @@ class Fail(Exception):
     """An entry check failed; str(exception) is the reason logged as "FAIL ..."."""
 
 
+class DataFail(Fail):
+    """An entry check could not be evaluated because its data is missing or too short
+    (fails closed exactly like Fail; the research funnel counts it as a data failure,
+    not as a strategy rejection)."""
+
+
 class EvalContext:
     def __init__(self, ib, contract, symbol: str, now: dt.datetime, profile, result: dict):
         self.ib, self.contract, self.symbol, self.now = ib, contract, symbol, now
@@ -43,7 +49,7 @@ class EvalContext:
         if self._daily is None:
             self._daily = md.daily_bars(self.ib, self.contract, self.now.date())
         if not self._daily:
-            raise Fail("no daily history")
+            raise DataFail("no daily history")
         return self._daily
 
     def prior(self):
@@ -66,7 +72,7 @@ class EvalContext:
         if self._session is None:
             pre, rth = md.session_bars(self.ib, self.contract, self.now, self.profile.timeframe)
             if len(rth) < 2:
-                raise Fail(f"fewer than 2 completed {self.profile.timeframe} bars today")
+                raise DataFail(f"fewer than 2 completed {self.profile.timeframe} bars today")
             self._session = (pre, rth)
             self.result["price"] = float(rth[-1].close)
             if self._daily:
