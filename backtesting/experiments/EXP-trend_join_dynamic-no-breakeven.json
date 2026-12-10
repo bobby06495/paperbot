@@ -1,0 +1,23 @@
+{
+  "id": "EXP-trend_join_dynamic-no-breakeven",
+  "title": "Trend Join Dynamic Exit: no-breakeven",
+  "strategy_id": "trend_join_dynamic",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "evidence": "docs/DYNAMIC_EXIT_BACKTEST.md",
+  "data_periods": "Scenario run on the identical 2026-08-14..2026-11-13 IBKR dataset as the baseline; that period was already analysed in the Phase D audit (not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "hypothesis": "Take profit and force close only: no fee-adjusted breakeven, no reversal exit (isolates their effect).",
+  "reason": "Dynamic exit model backtest, 2026-11-19.",
+  "changes": {
+    "manage": [],
+    "exit": [
+      {
+        "type": "take_profit_net"
+      },
+      {
+        "type": "force_close"
+      }
+    ]
+  }
+}

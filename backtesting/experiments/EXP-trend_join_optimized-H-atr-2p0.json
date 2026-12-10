@@ -1,0 +1,15 @@
+{
+  "id": "EXP-trend_join_optimized-H-atr-2p0",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: H-atr-2p0",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "hypothesis": "Combined model with a 2.0x intraday-ATR stop.",
+  "reason": "Strategy optimization research, 2026-11-19 (docs/STRATEGY_OPTIMIZATION_REPORT.md).",
+  "evidence": "docs/STRATEGY_OPTIMIZATION_REPORT.md",
+  "data_periods": "Identical 2026-08-14..2026-11-13 IBKR dataset (already analysed: not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "stop.multiple": 2.0
+  }
+}

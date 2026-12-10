@@ -1,0 +1,15 @@
+{
+  "id": "EXP-trend_join_optimized-H-risk-1pct",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: H-risk-1pct",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "hypothesis": "Combined model risking 1% (50 USD) per trade.",
+  "reason": "Strategy optimization research, 2026-11-19 (docs/STRATEGY_OPTIMIZATION_REPORT.md).",
+  "evidence": "docs/STRATEGY_OPTIMIZATION_REPORT.md",
+  "data_periods": "Identical 2026-08-14..2026-11-13 IBKR dataset (already analysed: not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "risk.max_risk_per_trade_pct": 1.0
+  }
+}

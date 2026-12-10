@@ -1,0 +1,14 @@
+{
+  "id": "EXP-trend_join_optimized-target-halt-only",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: daily target halts entries only (previous behaviour)",
+  "status": "proposed",
+  "created": "2026-11-27",
+  "hypothesis": "Previous behaviour: at USD 100 realised net only new entries stop; open positions keep their own exits. Baseline is now flatten.",
+  "reason": "Compare the 2026-11-27 switch to daily_target_action=flatten against the previous setting on identical inputs.",
+  "data_periods": "2026-05-27..2026-11-26 IBKR dataset, same inputs and capital as the baseline.",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "risk.daily_target_action": "halt_new_entries"
+  }
+}

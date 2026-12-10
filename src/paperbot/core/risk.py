@@ -62,23 +62,76 @@ def ref_role(ref) -> str | None:
     role = ref.rsplit(":", 1)[-1]
     return role if role in ROLES else None
 
-# IBKR Fixed pricing for US stocks, per order: $0.005/share, min $1.00, max 1% of value
+# IBKR Fixed pricing for US stocks, per order: $0.005/share, min $1.00, max 1% of value.
+# Used only by a strategy whose rules.json risk section has no "costs" object (the
+# strategies written before costs were configurable); a "costs" section replaces it.
 COMMISSION_PER_SHARE, COMMISSION_MIN, COMMISSION_MAX_PCT = 0.005, 1.00, 1.0
 
 
-def round_trip_commission(quantity: int, price: float) -> float:
-    """Estimated commission to buy and later sell `quantity` shares at `price`."""
+@dataclass(frozen=True)
+class CostModel:
+    """Fee and slippage ASSUMPTIONS of one strategy (rules.json risk.costs).
+
+    Per order: commission max(commission_min_usd, commission_per_share x shares),
+    capped at commission_max_pct_of_value % of the order value, plus
+    fees_per_share x shares (exchange/clearing/regulatory pass-through, 0 on a plan
+    that includes them). exit_slippage_bps: how far below its trigger price a
+    closing fill is assumed to land, used to price net-profit exits and stops."""
+    commission_per_share: float
+    commission_min_usd: float
+    commission_max_pct_of_value: float
+    fees_per_share: float
+    exit_slippage_bps: float
+
+    KEYS = ("commission_per_share", "commission_min_usd", "commission_max_pct_of_value",
+            "fees_per_share", "exit_slippage_bps")
+
+    def per_order(self, quantity: int, price: float) -> float:
+        commission = max(self.commission_min_usd, self.commission_per_share * quantity)
+        commission = min(commission, quantity * price * self.commission_max_pct_of_value / 100)
+        return commission + self.fees_per_share * quantity
+
+
+@dataclass(frozen=True)
+class PositionSizing:
+    """rules.json risk.position_sizing (core/sizing.size_entry).
+
+    mode "risk_adjusted": whole shares of the smallest of target_notional_usd, the
+    exposure left under max_portfolio_exposure_pct of the capital, the risk-per-trade
+    size (max_risk_per_trade_pct), buying power / capital left and the order caps; a
+    smaller result than the target is accepted (allow_partial_allocation) unless it is
+    below minimum_position_value_usd. mode "mapped": the exact mapped investment
+    (investment_by_trade_target_usd), refused if any cap would buy less.
+    allow_leverage must be false: no setting can size above the capital."""
+    mode: str
+    target_notional_usd: float | None = None
+    max_portfolio_exposure_pct: float | None = None
+    minimum_position_value_usd: float | None = None
+    allow_partial_allocation: bool = True
+    allow_leverage: bool = False
+
+    MODES = ("risk_adjusted", "mapped")
+    KEYS = ("mode", "target_notional_usd", "max_portfolio_exposure_pct",
+            "minimum_position_value_usd", "allow_partial_allocation", "allow_leverage")
+
+
+def round_trip_commission(quantity: int, price: float, costs: "CostModel | None" = None) -> float:
+    """Estimated commission (and pass-through fees) to buy and later sell `quantity`
+    shares at `price`: the strategy's CostModel, else IBKR Fixed."""
+    if costs is not None:
+        return 2 * costs.per_order(quantity, price)
     per_side = max(COMMISSION_MIN, COMMISSION_PER_SHARE * quantity)
     return 2 * min(per_side, quantity * price * COMMISSION_MAX_PCT / 100)
 
 
-def commission_drag(quantity: int, limit: float, stop: float, max_pct: float | None) -> str | None:
+def commission_drag(quantity: int, limit: float, stop: float, max_pct: float | None,
+                    costs: "CostModel | None" = None) -> str | None:
     """Why the commission is too large a share of the trade's risk R, or None if it is fine.
     R = quantity x (limit - stop), the dollars lost if the protective stop fills."""
     if max_pct is None:
         return None
     risk = quantity * (limit - stop)
-    fees = round_trip_commission(quantity, limit)
+    fees = round_trip_commission(quantity, limit, costs)
     if risk <= 0 or fees > risk * max_pct / 100:
         return (f"commission {fees:.2f} > {max_pct:g}% of trade risk R {max(risk, 0):.2f} "
                 f"({quantity} shares)")
@@ -109,6 +162,29 @@ class Limits:
     # Daily P&L (USD) at which the bot stops for the day: entries halted, intraday
     # positions flattened, then idle until the next ET day.
     daily_profit_target_usd: float | None = None
+    # Per-trade net profit target (USD, after estimated costs) and the investment
+    # (USD notional) each target is sized for: {target: investment}. The target must
+    # be one of the table's keys (never interpolated); the investment is a maximum
+    # notional, still subject to every cap above (never leverage).
+    trade_profit_target_usd: float | None = None
+    investment_by_trade_target_usd: dict | None = None
+    costs: CostModel | None = None  # fee/slippage assumptions; None = IBKR Fixed, no slippage
+    # Per-trade target as a multiple of the initial risk R (exit block take_profit_r), and
+    # the entry check: (trade_target_r x R - round-trip costs) / R >= min_net_reward_risk.
+    trade_target_r: float | None = None
+    min_net_reward_risk: float | None = None
+    # What reaching daily_profit_target_usd does: "flatten" (close intraday positions
+    # now, then idle) or "halt_new_entries" (no new entries; open positions keep their
+    # own stops, targets and the end-of-day close).
+    daily_target_action: str = "flatten"
+    position_sizing: "PositionSizing | None" = None  # None = the classic min-of-caps sizing
+
+    def mapped_investment(self) -> float | None:
+        """The investment mapped to trade_profit_target_usd (load_limits guarantees it
+        exists when a target is set); None without a per-trade target."""
+        if self.trade_profit_target_usd is None:
+            return None
+        return self.investment_by_trade_target_usd[self.trade_profit_target_usd]
 
     def allows_symbol(self, symbol: str) -> bool:
         allowed = {s.upper() for s in self.allowed_symbols}
@@ -213,6 +289,16 @@ def deployed_usd(positions, buy_trades) -> float:
     return total
 
 
+def halt_roles(guard, was_target: bool) -> tuple[str, ...]:
+    """Order roles a NEW halt cancels (live runner and simulator alike): entries and
+    exits, except when the halt is the daily profit target with daily_target_action
+    "halt_new_entries", which keeps each position's own exit orders working."""
+    newly_target = getattr(guard, "target_hit", False) is True and not was_target
+    if newly_target and getattr(guard.limits, "daily_target_action", "flatten") == "halt_new_entries":
+        return ("entry",)
+    return ("entry", "exit")
+
+
 class ConfigError(ValueError):
     """config.json / rules.json limits are missing, misplaced or invalid."""
 
@@ -225,7 +311,75 @@ RULES_REQUIRED = {"max_quantity_per_order": int, "max_order_value": float,
 RULES_OPTIONAL = {"max_risk_per_trade_pct": float, "max_position_size_pct_of_portfolio": float,
                   "max_concurrent_positions": int, "max_commission_pct_of_risk": float,
                   "max_drawdown_usd": float, "capital_usd": float,
-                  "daily_profit_target_usd": float}
+                  "daily_profit_target_usd": float, "trade_profit_target_usd": float,
+                  "trade_target_r": float, "min_net_reward_risk": float}
+# Structured optional keys of the risk section (parsed by _investment_table / _costs /
+# _position_sizing; daily_target_action is one of DAILY_TARGET_ACTIONS).
+RULES_STRUCTURED = ("investment_by_trade_target_usd", "costs", "position_sizing",
+                    "daily_target_action")
+DAILY_TARGET_ACTIONS = ("flatten", "halt_new_entries")
+
+
+def _position_sizing(where: str, raw) -> PositionSizing:
+    key = f"{where} position_sizing"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{key} must be an object")
+    unknown = sorted(set(raw) - set(PositionSizing.KEYS))
+    if unknown:
+        raise ConfigError(f"{key} has unknown keys {unknown}")
+    mode = raw.get("mode")
+    if mode not in PositionSizing.MODES:
+        raise ConfigError(f"{key} mode must be one of {', '.join(PositionSizing.MODES)}, got {mode!r}")
+    values = {"mode": mode}
+    for k in ("target_notional_usd", "max_portfolio_exposure_pct", "minimum_position_value_usd"):
+        if raw.get(k) is not None:
+            values[k] = _cast(key, k, raw[k], float)
+    for k in ("allow_partial_allocation", "allow_leverage"):
+        if k in raw:
+            values[k] = _cast(key, k, raw[k], bool)
+    if values.get("allow_leverage"):
+        raise ConfigError(f"{key} allow_leverage must be false: paperbot never sizes above its capital")
+    if mode == "risk_adjusted" and values.get("target_notional_usd") is None:
+        raise ConfigError(f"{key} risk_adjusted needs target_notional_usd")
+    if values.get("max_portfolio_exposure_pct", 0) > 100:
+        raise ConfigError(f"{key} max_portfolio_exposure_pct above 100 would be leverage")
+    return PositionSizing(**values)
+
+
+def _investment_table(where: str, raw) -> dict[float, float]:
+    """{"100": 5000, ...} -> {100.0: 5000.0}; every key and value a number > 0."""
+    key = f"{where} investment_by_trade_target_usd"
+    if not isinstance(raw, dict) or not raw:
+        raise ConfigError(f"{key} must be a non-empty object of target -> investment (USD)")
+    table = {}
+    for target, investment in raw.items():
+        try:
+            t = float(target)
+        except (TypeError, ValueError):
+            raise ConfigError(f"{key}: target {target!r} is not a number") from None
+        if not t > 0:
+            raise ConfigError(f"{key}: target {target!r} must be greater than 0")
+        table[t] = _cast(key, f"[{target}]", investment, float)
+    return table
+
+
+def _costs(where: str, raw) -> CostModel:
+    key = f"{where} costs"
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{key} must be an object with {', '.join(CostModel.KEYS)}")
+    unknown = sorted(set(raw) - set(CostModel.KEYS))
+    missing = [k for k in CostModel.KEYS if k not in raw]
+    if unknown or missing:
+        raise ConfigError(f"{key}: unknown {unknown}, missing {missing}")
+    values = {}
+    for k in CostModel.KEYS:
+        v = raw[k]
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+            raise ConfigError(f"{key} {k} must be a number >= 0, got {v!r}")
+        values[k] = float(v)
+    if values["commission_max_pct_of_value"] <= 0:
+        raise ConfigError(f"{key} commission_max_pct_of_value must be greater than 0")
+    return CostModel(**values)
 
 
 def _cast(where: str, key: str, value, kind):
@@ -292,7 +446,7 @@ def load_limits(config: dict, rules_path: Path, strategy: str) -> Limits:
     risk = strategy_section(rules, strategy, rules_path.name).get("risk")
     if not isinstance(risk, dict):
         raise ConfigError(f'{where} must be an object')
-    unknown = sorted(set(risk) - set(RULES_REQUIRED) - set(RULES_OPTIONAL))
+    unknown = sorted(set(risk) - set(RULES_REQUIRED) - set(RULES_OPTIONAL) - set(RULES_STRUCTURED))
     if unknown:
         raise ConfigError(f"{where} has unknown keys {unknown}")
     missing = sorted(k for k in RULES_REQUIRED if k not in risk)
@@ -305,6 +459,41 @@ def load_limits(config: dict, rules_path: Path, strategy: str) -> Limits:
     values.update({k: _cast(where, k, risk[k], kind) for k, kind in RULES_REQUIRED.items()})
     values.update({k: None if risk[k] is None else _cast(where, k, risk[k], kind)
                    for k, kind in RULES_OPTIONAL.items() if k in risk})
+    if risk.get("investment_by_trade_target_usd") is not None:
+        values["investment_by_trade_target_usd"] = _investment_table(
+            where, risk["investment_by_trade_target_usd"])
+    if risk.get("costs") is not None:
+        values["costs"] = _costs(where, risk["costs"])
+    if risk.get("position_sizing") is not None:
+        values["position_sizing"] = _position_sizing(where, risk["position_sizing"])
+    if "daily_target_action" in risk:
+        if risk["daily_target_action"] not in DAILY_TARGET_ACTIONS:
+            raise ConfigError(f"{where} daily_target_action must be one of "
+                              f"{', '.join(DAILY_TARGET_ACTIONS)}, got {risk['daily_target_action']!r}")
+        values["daily_target_action"] = risk["daily_target_action"]
+    if values.get("min_net_reward_risk") is not None and values.get("trade_target_r") is None:
+        raise ConfigError(f"{where}: min_net_reward_risk needs trade_target_r")
+    if values.get("trade_target_r") is not None and values.get("costs") is None:
+        raise ConfigError(f"{where}: trade_target_r needs a costs object (net of costs)")
+    sizing = values.get("position_sizing")
+    if sizing is not None and sizing.mode == "mapped" and values.get("trade_profit_target_usd") is None:
+        raise ConfigError(f"{where}: position_sizing mode mapped needs trade_profit_target_usd")
+    target, table = values.get("trade_profit_target_usd"), values.get("investment_by_trade_target_usd")
+    if target is not None:
+        if table is None:
+            raise ConfigError(f"{where}: trade_profit_target_usd {target:g} needs "
+                              "investment_by_trade_target_usd (target -> investment)")
+        if target not in table:
+            raise ConfigError(f"{where}: trade_profit_target_usd {target:g} has no mapping in "
+                              f"investment_by_trade_target_usd (mapped targets: "
+                              f"{', '.join(f'{t:g}' for t in sorted(table))}); targets are "
+                              "never interpolated")
+        if values.get("costs") is None:
+            raise ConfigError(f"{where}: trade_profit_target_usd needs a costs object "
+                              "(net profit is computed after estimated costs)")
+    elif table is not None:
+        raise ConfigError(f"{where}: investment_by_trade_target_usd is set but "
+                          "trade_profit_target_usd is not")
     return Limits(**values)
 
 
@@ -603,7 +792,7 @@ class RiskGuard:
                 problems.append(f"order value {value:.2f} > {what} {buying_power:.2f}")
         if priced and _valid_stop(intent):
             drag = commission_drag(intent.quantity, intent.limit_price, intent.stop_price,
-                                   self.limits.max_commission_pct_of_risk)
+                                   self.limits.max_commission_pct_of_risk, self.limits.costs)
             if drag:
                 problems.append(drag)
         return problems

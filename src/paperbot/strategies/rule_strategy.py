@@ -227,7 +227,10 @@ def decide(ib: IB, account: str, target_hit: bool = False) -> list:
     tf = profile.time_filter
     close_at = tf.force_close_time()
     session = day.is_open(now)
-    target_close = session and target_hit and profile.holding == "intraday"
+    # daily profit target: "flatten" closes intraday positions now; "halt_new_entries"
+    # only stops entries and leaves each position to its own stop / target / EOD close
+    target_close = (session and target_hit and profile.holding == "intraday"
+                    and profile.limits.daily_target_action == "flatten")
     force_close = target_close or (session and close_at is not None and now.time() >= close_at)
     # an intraday position still held from an earlier day (missed force close) is
     # flattened from CARRY_OVER_AFTER past the open; it gets no stop raise, partial or
@@ -355,6 +358,9 @@ def _find_entries(ib, account, profile, state, held, working, now) -> list:
                       "buying power unavailable (or zero); entry scan skipped")
         return []
     good_till = profile.time_filter.entry_cutoff(now)
+    # capital already in long positions and working BUYs (position_sizing exposure cap)
+    deployed = (deployed_usd(held.values(), [t for w in working.values() for t in w.entries])
+                if profile.limits.position_sizing is not None else 0.0)
 
     intents, deadline = [], time.monotonic() + SCAN_BUDGET_SECONDS
     while _scan_pos < len(universe):
@@ -379,11 +385,13 @@ def _find_entries(ib, account, profile, state, held, working, now) -> list:
         if quote is None:
             log.warning("signal %s skipped: no live quote to price the entry", symbol)
             continue
-        intent = _size_entry(symbol, signal, profile, net_liq, buying_power, quote[1], good_till)
+        intent = _size_entry(symbol, signal, profile, net_liq, buying_power, quote[1], good_till,
+                             deployed)
         if intent:
             log.info("signal %s: %s", symbol, intent.reason)
             intents.append(intent)
             buying_power -= intent.quantity * intent.limit_price  # for the next signal
+            deployed += intent.quantity * intent.limit_price
     return intents
 
 
@@ -508,10 +516,10 @@ def _entry_reason(profile: profiles.StrategyProfile, signal: dict) -> str:
 
 def _size_entry(symbol: str, signal: dict, profile: profiles.StrategyProfile, net_liq: float,
                 buying_power: float, ask: float,
-                good_till: dt.datetime | None = None) -> OrderIntent | None:
+                good_till: dt.datetime | None = None, deployed: float = 0.0) -> OrderIntent | None:
     """core/sizing.size_entry with this strategy's limits and order note."""
     return size_entry(symbol, signal, profile.limits, net_liq, buying_power, ask,
-                      _entry_reason(profile, signal), good_till)
+                      _entry_reason(profile, signal), good_till, deployed)
 
 
 def with_limits(profile: profiles.StrategyProfile, **changes) -> profiles.StrategyProfile:

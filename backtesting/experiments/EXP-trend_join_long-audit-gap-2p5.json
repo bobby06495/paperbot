@@ -1,0 +1,18 @@
+{
+  "id": "EXP-trend_join_long-audit-gap-2p5",
+  "strategy_id": "trend_join_long",
+  "title": "Trend Join Long: audit-gap-2p5",
+  "status": "proposed",
+  "created": "2026-11-16",
+  "hypothesis": "Minimum gap 2.5% instead of 1.5%.",
+  "reason": "Audit 2026-11-16 (1-year, 1,517-symbol, $5,000 backtest). Never applied to rules.json.",
+  "evidence": "See the audit report on the backtesting dashboard.",
+  "changes": {
+    "entry.3.min_pct": 2.5
+  },
+  "baseline_values": {
+    "entry.3.min_pct": 1.5
+  },
+  "data_periods": "Choose on the validation segment only. The out-of-sample segment is reported once as an untouched-data check.",
+  "approval": "Not applied. Changing config/rules.json requires a human review."
+}

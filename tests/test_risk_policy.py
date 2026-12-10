@@ -28,7 +28,8 @@ from pathlib import Path
 
 from paperbot import paths
 from paperbot.core import profile as profiles
-from paperbot.core.risk import AccountState, RiskGuard, load_limits, round_trip_commission
+from paperbot.core.risk import (AccountState, CostModel, PositionSizing, RiskGuard, load_limits,
+                                round_trip_commission)
 from paperbot.strategies import rule_strategy as strategy
 
 # Approved 2026-11-16 (owner): the bot runs a $5,000 USD account, paper and live alike.
@@ -39,7 +40,9 @@ from paperbot.strategies import rule_strategy as strategy
 # drawdown breaker $500 (10%). Risk per trade, position counts and order counts unchanged.
 FIVE_K = {"capital_usd": 5000.0, "daily_profit_target_usd": 100.0,
           "max_order_value": 1250.0, "max_position_size_pct_of_portfolio": 25.0,
-          "max_daily_loss": 50.0, "max_drawdown_usd": 500.0}
+          "max_daily_loss": 50.0, "max_drawdown_usd": 500.0,
+          # 2026-11-19: daily_target_action became configurable; these keep "flatten"
+          "daily_target_action": "flatten"}
 APPROVED_LIMITS = {
     "trend_join_long": {
         "allowed_symbols": ["*"], "limit_orders_only": True, **FIVE_K,
@@ -52,6 +55,50 @@ APPROVED_LIMITS = {
         "max_quantity_per_order": 1000, "max_orders_per_day": 5, "max_open_orders": 3,
         "max_risk_per_trade_pct": 0.5, "max_concurrent_positions": 3,
         "max_commission_pct_of_risk": 10.0,
+    },
+    # Approved 2026-11-19 (owner request): Trend Join Long entries with a mapped
+    # investment. Net take profit 100 USD -> one 5,000 USD position (the whole
+    # capital_usd, so one position at a time, max_order_value 5,000, position cap 100%).
+    # The 0.5% fixed stop on 5,000 risks ~35 USD incl. the entry slippage, inside the
+    # 1% (50 USD) risk cap, which equals the daily loss limit. Leverage is never used:
+    # the 10,000 / 15,000 mappings are refused while capital_usd is 5,000.
+    "trend_join_dynamic": {
+        "allowed_symbols": ["*"], "limit_orders_only": True, "capital_usd": 5000.0,
+        "daily_profit_target_usd": 100.0, "max_order_value": 5000.0,
+        "max_position_size_pct_of_portfolio": 100.0, "max_daily_loss": 50.0,
+        "max_drawdown_usd": 500.0, "max_quantity_per_order": 2000, "max_orders_per_day": 8,
+        "max_open_orders": 1, "max_risk_per_trade_pct": 1.0, "max_concurrent_positions": 1,
+        "max_commission_pct_of_risk": 10.0, "trade_profit_target_usd": 100.0,
+        "daily_target_action": "flatten",
+        "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
+        "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
+                           commission_max_pct_of_value=1.0, fees_per_share=0.0,
+                           exit_slippage_bps=4.0),
+    },
+    # Approved 2026-11-19 (owner request): research candidate, not the benchmark.
+    # Risk-adjusted sizing (no leverage, max 95% of the 5,000 deployed, 0.5% = 25 USD
+    # risk per trade, partial allocation allowed, minimum position 250 USD); 2R net
+    # target with a 1.8 minimum net reward/risk; the daily 100 USD target only halts
+    # new entries (positions keep their own exits); daily loss 50 USD unchanged.
+    # 2026-11-27 (owner request): daily_target_action halt_new_entries -> flatten. At
+    # 100 USD realised net after fees the day latches: cancel pending buys, block new
+    # entries and close the remaining positions (the final total may end below 100).
+    "trend_join_optimized": {
+        "allowed_symbols": ["*"], "limit_orders_only": True, "capital_usd": 5000.0,
+        "daily_profit_target_usd": 100.0, "daily_target_action": "flatten",
+        "max_daily_loss": 50.0, "max_drawdown_usd": 500.0, "max_order_value": 4750.0,
+        "max_position_size_pct_of_portfolio": 95.0, "max_quantity_per_order": 2000,
+        "max_orders_per_day": 8, "max_open_orders": 1, "max_risk_per_trade_pct": 0.5,
+        "max_concurrent_positions": 1, "max_commission_pct_of_risk": 10.0,
+        "trade_target_r": 2.0, "min_net_reward_risk": 1.8, "trade_profit_target_usd": 100.0,
+        "investment_by_trade_target_usd": {100.0: 5000.0, 200.0: 10000.0, 300.0: 15000.0},
+        "costs": CostModel(commission_per_share=0.005, commission_min_usd=1.0,
+                           commission_max_pct_of_value=1.0, fees_per_share=0.0,
+                           exit_slippage_bps=4.0),
+        "position_sizing": PositionSizing(mode="risk_adjusted", target_notional_usd=5000.0,
+                                          max_portfolio_exposure_pct=95.0,
+                                          minimum_position_value_usd=250.0,
+                                          allow_partial_allocation=True, allow_leverage=False),
     },
     # Fee rule kept at 5% of R: at $5,000 no index-ETF scalp can size (see SKIPPED).
     "equity_mean_reversion": {
@@ -71,6 +118,16 @@ SCENARIOS = {  # strategy: (reference prices, stop distances below the ask)
         {"AZTA": 48.22, "MDLZ": 64.11, "MO": 75.54, "INTC": 94.53, "MDT": 92.53,
          "KLAC": 172.66, "ANET": 182.87, "MRSH": 187.90, "MRVL": 240.10, "LRCX": 275.19},
         {"typical 2.6%": 0.026, "tight 1.7%": 0.017}),
+    # The same gappers with the dynamic model's configured stop: 0.5% below the price.
+    "trend_join_dynamic": (
+        {"AZTA": 48.22, "MDLZ": 64.11, "MO": 75.54, "INTC": 94.53, "MDT": 92.53,
+         "KLAC": 172.66, "ANET": 182.87, "MRSH": 187.90, "MRVL": 240.10, "LRCX": 275.19},
+        {"pct_below_entry 0.5%": 0.005}),
+    # The same gappers, intraday-ATR stops of a quiet (1%) and a busy (2%) tape.
+    "trend_join_optimized": (
+        {"AZTA": 48.22, "MDLZ": 64.11, "MO": 75.54, "INTC": 94.53, "MDT": 92.53,
+         "KLAC": 172.66, "ANET": 182.87, "MRSH": 187.90, "MRVL": 240.10, "LRCX": 275.19},
+        {"ATR stop 1%": 0.01, "ATR stop 2%": 0.02}),
     # Representative sector-ETF price levels (not quotes) and 2 x ATR stops for a calm
     # (ATR 1.5%) and a volatile (ATR 2.5%) market.
     "macro_swing_etf": (

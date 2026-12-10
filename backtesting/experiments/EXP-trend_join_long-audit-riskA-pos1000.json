@@ -1,0 +1,20 @@
+{
+  "id": "EXP-trend_join_long-audit-riskA-pos1000",
+  "strategy_id": "trend_join_long",
+  "title": "Trend Join Long: audit-riskA-pos1000",
+  "status": "proposed",
+  "created": "2026-11-16",
+  "hypothesis": "Existing 0.5% risk with a $1000 position cap.",
+  "reason": "Audit 2026-11-16 (1-year, 1,517-symbol, $5,000 backtest). Never applied to rules.json.",
+  "evidence": "See the audit report on the backtesting dashboard.",
+  "changes": {
+    "risk.max_order_value": 1000.0,
+    "risk.max_position_size_pct_of_portfolio": 20.0
+  },
+  "baseline_values": {
+    "risk.max_order_value": 1250.0,
+    "risk.max_position_size_pct_of_portfolio": 25.0
+  },
+  "data_periods": "Choose on the validation segment only. The out-of-sample segment is reported once as an untouched-data check.",
+  "approval": "Not applied. Changing config/rules.json requires a human review."
+}

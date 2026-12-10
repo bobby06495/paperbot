@@ -90,6 +90,91 @@ class TimeStop(ExitBlock):
         return None
 
 
+def _costed(ctx):
+    """(avg cost, shares, cost model) of the position, or None when it cannot be priced."""
+    costs = ctx.profile.limits.costs
+    qty, avg = int(ctx.position.position), getattr(ctx.position, "avgCost", None)
+    if costs is None or qty <= 0 or not isinstance(avg, (int, float)) or not avg > 0:
+        return None
+    return avg, qty, costs
+
+
+@register("exit", "take_profit_net")
+class TakeProfitNet(ExitBlock):
+    """Exit once the live price reaches the level that nets the risk section's
+    trade_profit_target_usd after estimated costs (core/sizing.net_exit_price, from
+    the actual entry fills). The closing SELL is never priced below that level
+    (st["exit_floor"]); if the price falls back, the protective stop handles it."""
+    NEEDS = "intraday"
+
+    def check(self, ctx):
+        from paperbot.core.sizing import net_exit_price
+        priced, price = _costed(ctx), ctx.price()
+        target = ctx.profile.limits.trade_profit_target_usd
+        if priced is None or price is None or target is None:
+            return None
+        avg, qty, costs = priced
+        level = net_exit_price(avg, qty, target, costs)
+        if price >= level:
+            ctx.st["exit_floor"] = level
+            return f"take profit: {price:.2f} >= {level:.2f} (net target {target:.2f} USD)"
+        return None
+
+
+@register("exit", "take_profit_r")
+class TakeProfitR(ExitBlock):
+    """Exit once the live price reaches the level that nets the risk section's
+    trade_target_r x the initial risk R (shares x (avgCost - initial stop)) after
+    estimated costs. Floored like take_profit_net."""
+    NEEDS = "intraday"
+
+    def check(self, ctx):
+        from paperbot.core.sizing import net_exit_price
+        priced, price = _costed(ctx), ctx.price()
+        target_r = ctx.profile.limits.trade_target_r
+        if priced is None or price is None or target_r is None:
+            return None
+        avg, qty, costs = priced
+        risk_usd = qty * (avg - ctx.st.get("initial_stop", avg))
+        if risk_usd <= 0:
+            return None
+        level = net_exit_price(avg, qty, target_r * risk_usd, costs)
+        if price >= level:
+            ctx.st["exit_floor"] = level
+            return (f"take profit: {price:.2f} >= {level:.2f} ({target_r:g}R = "
+                    f"{target_r * risk_usd:.2f} USD net)")
+        return None
+
+
+@register("exit", "reversal_exit")
+class ReversalExit(ExitBlock):
+    """After breakeven_net has activated: exit when the price gives back giveback_pct
+    of the best gain since entry (st["peak"], tracked by core/orders.raise_stops). The
+    SELL is never priced below the min_net_profit_usd level; a price already below it
+    is left to the raised stop, which sits at that level."""
+    PARAMS = {"giveback_pct": (float, REQUIRED)}
+    NEEDS = "intraday"
+
+    def validate(self, where):
+        if not self.giveback_pct < 100:
+            raise ConfigError(f"{where}: giveback_pct must be below 100, got {self.giveback_pct!r}")
+
+    def check(self, ctx):
+        if not ctx.st.get("be_active"):
+            return None
+        priced, price, floor = _costed(ctx), ctx.price(), ctx.st.get("be_price")
+        peak = ctx.st.get("peak")
+        if priced is None or price is None or floor is None or peak is None:
+            return None
+        avg = priced[0]
+        trigger = avg + (peak - avg) * (1 - self.giveback_pct / 100)
+        if floor <= price <= trigger:
+            ctx.st["exit_floor"] = floor
+            return (f"reversal: {price:.2f} gave back {self.giveback_pct:g}% of the peak "
+                    f"{peak:.2f} (min-profit level {floor:.2f})")
+        return None
+
+
 @register("exit", "target_vwap")
 class TargetVwap(ExitBlock):
     """Exit when the live price is back at or above today's VWAP (the mean)."""

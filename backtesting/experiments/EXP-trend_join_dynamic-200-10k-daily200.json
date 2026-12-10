@@ -1,0 +1,19 @@
+{
+  "id": "EXP-trend_join_dynamic-200-10k-daily200",
+  "title": "Trend Join Dynamic Exit: 200-10k-daily200",
+  "strategy_id": "trend_join_dynamic",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "evidence": "docs/DYNAMIC_EXIT_BACKTEST.md",
+  "data_periods": "Scenario run on the identical 2026-08-14..2026-11-13 IBKR dataset as the baseline; that period was already analysed in the Phase D audit (not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "hypothesis": "As 200-10k-daily100 with the daily target scaled to USD 200, so the per-trade target is reachable.",
+  "reason": "Dynamic exit model backtest, 2026-11-19.",
+  "changes": {
+    "risk.trade_profit_target_usd": 200.0,
+    "risk.capital_usd": 10000.0,
+    "risk.max_order_value": 10000.0,
+    "risk.max_quantity_per_order": 4000,
+    "risk.daily_profit_target_usd": 200.0
+  }
+}

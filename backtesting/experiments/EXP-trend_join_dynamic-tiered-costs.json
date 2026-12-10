@@ -1,0 +1,17 @@
+{
+  "id": "EXP-trend_join_dynamic-tiered-costs",
+  "title": "Trend Join Dynamic Exit: tiered-costs",
+  "strategy_id": "trend_join_dynamic",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "evidence": "docs/DYNAMIC_EXIT_BACKTEST.md",
+  "data_periods": "Scenario run on the identical 2026-08-14..2026-11-13 IBKR dataset as the baseline; that period was already analysed in the Phase D audit (not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "hypothesis": "IBKR Tiered commission ASSUMPTION: max(0.35, 0.0035/share) + 0.0035/share pass-through fees per order (not verified against an IBKR statement).",
+  "reason": "Dynamic exit model backtest, 2026-11-19.",
+  "changes": {
+    "risk.costs.commission_per_share": 0.0035,
+    "risk.costs.commission_min_usd": 0.35,
+    "risk.costs.fees_per_share": 0.0035
+  }
+}

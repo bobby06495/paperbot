@@ -1,0 +1,16 @@
+{
+  "id": "EXP-trend_join_optimized-H-target-1p5R",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: H-target-1p5R",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "hypothesis": "Combined model with a 1.5R target (min net reward/risk 1.3).",
+  "reason": "Strategy optimization research, 2026-11-19 (docs/STRATEGY_OPTIMIZATION_REPORT.md).",
+  "evidence": "docs/STRATEGY_OPTIMIZATION_REPORT.md",
+  "data_periods": "Identical 2026-08-14..2026-11-13 IBKR dataset (already analysed: not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "risk.trade_target_r": 1.5,
+    "risk.min_net_reward_risk": 1.3
+  }
+}

@@ -106,6 +106,274 @@
         "max_daily_loss": 50.0
       }
     },
+    "trend_join_dynamic": {
+      "label": "Trend Join Dynamic Exit",
+      "summary": "Trend Join Long entries with a mapped investment, a net-USD take profit, fee-adjusted breakeven and reversal exits",
+      "order_ref": "paperbot:trend_join_dynamic",
+      "modes": [
+        "continuous",
+        "scheduled"
+      ],
+      "timeframe": "5m",
+      "holding": "intraday",
+      "universe": {
+        "source": "watchlist",
+        "fallback_file": "universe.txt",
+        "indexes": [
+          "S&P 500",
+          "Nasdaq-100",
+          "S&P MidCap 400",
+          "S&P SmallCap 600"
+        ]
+      },
+      "time_filter": {
+        "earliest_entry_et": "09:45",
+        "latest_entry_et": "15:15",
+        "force_close_et": "15:51"
+      },
+      "entry": [
+        {
+          "type": "min_prior_close",
+          "min_usd": 3.0
+        },
+        {
+          "type": "prior_close_above_sma",
+          "label": "D2",
+          "period": 200
+        },
+        {
+          "type": "min_price",
+          "min_usd": 3.0
+        },
+        {
+          "type": "min_gap_pct",
+          "label": "D3",
+          "min_pct": 1.5
+        },
+        {
+          "type": "above_prior_day_high",
+          "label": "D1"
+        },
+        {
+          "type": "above_premarket_high",
+          "label": "I1"
+        },
+        {
+          "type": "new_high_of_day",
+          "label": "I2"
+        },
+        {
+          "type": "min_rvol",
+          "label": "I3",
+          "min": 1.5,
+          "lookback_days": 14
+        }
+      ],
+      "stop": {
+        "type": "pct_below_entry",
+        "pct": 0.5
+      },
+      "manage": [
+        {
+          "type": "breakeven_net",
+          "activate_at_net_usd": 40.0,
+          "min_net_profit_usd": 1.0
+        }
+      ],
+      "exit": [
+        {
+          "type": "take_profit_net"
+        },
+        {
+          "type": "reversal_exit",
+          "giveback_pct": 50.0
+        },
+        {
+          "type": "force_close"
+        }
+      ],
+      "entry_reason": "trend join: gap {gap:.1f}%, rvol {rvol:.1f}, stop {stop:.2f}",
+      "risk": {
+        "capital_usd": 5000.0,
+        "daily_profit_target_usd": 100.0,
+        "trade_profit_target_usd": 100.0,
+        "investment_by_trade_target_usd": {
+          "100": 5000.0,
+          "200": 10000.0,
+          "300": 15000.0
+        },
+        "costs": {
+          "commission_per_share": 0.005,
+          "commission_min_usd": 1.0,
+          "commission_max_pct_of_value": 1.0,
+          "fees_per_share": 0.0,
+          "exit_slippage_bps": 4.0
+        },
+        "max_risk_per_trade_pct": 1.0,
+        "max_position_size_pct_of_portfolio": 100.0,
+        "max_concurrent_positions": 1,
+        "max_commission_pct_of_risk": 10.0,
+        "max_drawdown_usd": 500.0,
+        "max_quantity_per_order": 2000,
+        "max_order_value": 5000.0,
+        "max_orders_per_day": 8,
+        "max_open_orders": 1,
+        "max_daily_loss": 50.0
+      }
+    },
+    "trend_join_optimized": {
+      "label": "Trend Join Optimized",
+      "summary": "Research candidate: Trend Join entries with liquidity and quality filters, risk-adjusted sizing and volatility-aware exits",
+      "order_ref": "paperbot:trend_join_optimized",
+      "modes": [
+        "continuous",
+        "scheduled"
+      ],
+      "timeframe": "5m",
+      "holding": "intraday",
+      "universe": {
+        "source": "watchlist",
+        "fallback_file": "universe.txt",
+        "indexes": [
+          "S&P 500",
+          "Nasdaq-100",
+          "S&P MidCap 400",
+          "S&P SmallCap 600"
+        ]
+      },
+      "time_filter": {
+        "earliest_entry_et": "09:45",
+        "latest_entry_et": "15:15",
+        "force_close_et": "15:51"
+      },
+      "entry": [
+        {
+          "type": "min_prior_close",
+          "min_usd": 3.0
+        },
+        {
+          "type": "prior_close_above_sma",
+          "label": "D2",
+          "period": 200
+        },
+        {
+          "type": "min_price",
+          "min_usd": 3.0
+        },
+        {
+          "type": "min_gap_pct",
+          "label": "D3",
+          "min_pct": 1.5
+        },
+        {
+          "type": "above_prior_day_high",
+          "label": "D1"
+        },
+        {
+          "type": "above_premarket_high",
+          "label": "I1"
+        },
+        {
+          "type": "new_high_of_day",
+          "label": "I2"
+        },
+        {
+          "type": "min_rvol",
+          "label": "I3",
+          "min": 1.5,
+          "lookback_days": 14
+        },
+        {
+          "type": "min_dollar_volume",
+          "label": "L1",
+          "min_usd": 20000000.0,
+          "lookback_days": 20
+        },
+        {
+          "type": "max_spread_bps",
+          "label": "L2",
+          "max_bps": 10.0
+        },
+        {
+          "type": "quality_score",
+          "label": "Q1",
+          "minimum_score": 55.0,
+          "w_relative_volume": 25.0,
+          "rvol_min": 2.0,
+          "w_vwap_alignment": 20.0,
+          "w_relative_strength": null,
+          "w_breakout_confirmation": 20.0,
+          "breakout_volume_ratio": 1.5,
+          "w_liquidity": 15.0,
+          "min_dollar_volume_usd": 20000000.0
+        }
+      ],
+      "stop": {
+        "type": "atr_intraday",
+        "multiple": 1.5,
+        "period": 6
+      },
+      "manage": [
+        {
+          "type": "breakeven_net",
+          "activate_at_r": 1.0,
+          "min_net_profit_usd": 1.0
+        },
+        {
+          "type": "trail_atr",
+          "activation_r": 1.5,
+          "atr_multiple": 1.0,
+          "atr_period": 6
+        }
+      ],
+      "exit": [
+        {
+          "type": "take_profit_r"
+        },
+        {
+          "type": "force_close"
+        }
+      ],
+      "entry_reason": "trend join: gap {gap:.1f}%, rvol {rvol:.1f}, stop {stop:.2f}",
+      "risk": {
+        "capital_usd": 5000.0,
+        "daily_profit_target_usd": 100.0,
+        "daily_target_action": "flatten",
+        "max_daily_loss": 50.0,
+        "position_sizing": {
+          "mode": "risk_adjusted",
+          "target_notional_usd": 5000.0,
+          "max_portfolio_exposure_pct": 95.0,
+          "minimum_position_value_usd": 250.0,
+          "allow_partial_allocation": true,
+          "allow_leverage": false
+        },
+        "trade_target_r": 2.0,
+        "min_net_reward_risk": 1.8,
+        "trade_profit_target_usd": 100.0,
+        "investment_by_trade_target_usd": {
+          "100": 5000.0,
+          "200": 10000.0,
+          "300": 15000.0
+        },
+        "costs": {
+          "commission_per_share": 0.005,
+          "commission_min_usd": 1.0,
+          "commission_max_pct_of_value": 1.0,
+          "fees_per_share": 0.0,
+          "exit_slippage_bps": 4.0
+        },
+        "max_risk_per_trade_pct": 0.5,
+        "max_position_size_pct_of_portfolio": 95.0,
+        "max_concurrent_positions": 1,
+        "max_commission_pct_of_risk": 10.0,
+        "max_drawdown_usd": 500.0,
+        "max_quantity_per_order": 2000,
+        "max_order_value": 4750.0,
+        "max_orders_per_day": 8,
+        "max_open_orders": 1
+      }
+    },
     "macro_swing_etf": {
       "label": "Macro Swing ETF",
       "summary": "Multi-day sector pullbacks - holds positions overnight",

@@ -13,7 +13,7 @@ import datetime as dt
 import math
 
 from paperbot.core.common import log
-from paperbot.core.risk import Limits, OrderIntent, commission_drag
+from paperbot.core.risk import Limits, OrderIntent, commission_drag, round_trip_commission
 
 LIMIT_SLIPPAGE = 0.002  # marketable limits: 0.2% through the quote (x attempt on force close)
 TICK = 0.01  # US stocks and ETFs priced at $1 or more
@@ -42,7 +42,8 @@ def split_shares(quantity: int, fraction: float) -> int:
 
 
 def size_entry(symbol: str, signal: dict, limits: Limits, net_liq: float, buying_power: float,
-               ask: float, reason: str, good_till: dt.datetime | None = None) -> OrderIntent | None:
+               ask: float, reason: str, good_till: dt.datetime | None = None,
+               deployed: float = 0.0) -> OrderIntent | None:
     """A marketable BUY limit 0.2% through the live ask, sized to the smallest of the
     limits; None (logged) when below one share or when the commission is too large a
     share of the trade's R."""
@@ -50,17 +51,27 @@ def size_entry(symbol: str, signal: dict, limits: Limits, net_liq: float, buying
     per_share_risk = limit - signal["stop"]
     if per_share_risk <= 0:
         return None
-    bounds = [limits.max_quantity_per_order, limits.max_order_value / limit, buying_power / limit]
+    named = {"max_quantity_per_order": limits.max_quantity_per_order,
+             "max_order_value": limits.max_order_value / limit,
+             "available capital / buying power": buying_power / limit}
     if limits.max_risk_per_trade_pct is not None:  # optional limits: None = not enforced
-        bounds.append(net_liq * limits.max_risk_per_trade_pct / 100 / per_share_risk)
+        named["max_risk_per_trade_pct"] = net_liq * limits.max_risk_per_trade_pct / 100 / per_share_risk
     if limits.max_position_size_pct_of_portfolio is not None:
-        bounds.append(net_liq * limits.max_position_size_pct_of_portfolio / 100 / limit)
-    qty = math.floor(min(bounds))
+        named["max_position_size_pct_of_portfolio"] = \
+            net_liq * limits.max_position_size_pct_of_portfolio / 100 / limit
+    sizing = limits.position_sizing
+    if sizing is not None and sizing.mode == "risk_adjusted":
+        return _size_risk_adjusted(symbol, signal, limits, net_liq, limit, named, deployed,
+                                   reason, good_till)
+    if limits.mapped_investment() is not None:
+        return _size_mapped(symbol, signal, limits, limit, named, reason, good_till)
+    qty = math.floor(min(named.values()))
     if qty < 1:
         log.info("signal %s skipped: 1 share at %.2f exceeds the order caps or buying power "
                  "%.2f", symbol, limit, buying_power)
         return None
-    drag = commission_drag(qty, limit, signal["stop"], limits.max_commission_pct_of_risk)
+    drag = commission_drag(qty, limit, signal["stop"], limits.max_commission_pct_of_risk,
+                           limits.costs)
     if drag:
         log.info("signal %s skipped: %s", symbol, drag)
         return None
@@ -74,6 +85,115 @@ def closing_market_sell(symbol: str, quantity: int, reason: str,
     its marketable limits have not filled (OrderIntent.market_fallback)."""
     return OrderIntent(symbol, "SELL", quantity, None, reason=reason, closing=True,
                        oca_group=oca_group, market_fallback=True)
+
+
+def _size_mapped(symbol: str, signal: dict, limits: Limits, limit: float, named: dict,
+                 reason: str, good_till) -> OrderIntent | None:
+    """Whole shares of the investment mapped to the per-trade profit target. The mapped
+    notional is a maximum: when any cap (capital allocation, capital left after open
+    positions and working BUYs, order value, risk, ...) would buy less, the signal is
+    skipped with the binding cap named; it is never resized (the target's exit price
+    assumes the mapped size) and never sized up."""
+    mapped = limits.mapped_investment()
+    target = limits.trade_profit_target_usd
+    if limits.capital_usd is not None and mapped > limits.capital_usd:
+        log.info("signal %s skipped: mapped investment %.0f for trade target %.0f exceeds the "
+                 "capital allocation %.0f (capital_usd)", symbol, mapped, target, limits.capital_usd)
+        return None
+    shares = math.floor(mapped / limit + 1e-9)
+    if shares < 1:
+        log.info("signal %s skipped: mapped investment %.0f buys no whole share at %.2f",
+                 symbol, mapped, limit)
+        return None
+    binding = min(named, key=named.get)
+    if named[binding] < shares:
+        log.info("signal %s skipped: mapped investment %.0f needs %d shares at %.2f; %s allows "
+                 "%d (%.0f USD); not resized", symbol, mapped, shares, limit, binding,
+                 max(0, math.floor(named[binding])), max(0, math.floor(named[binding])) * limit)
+        return None
+    drag = commission_drag(shares, limit, signal["stop"], limits.max_commission_pct_of_risk,
+                           limits.costs)
+    if drag:
+        log.info("signal %s skipped: %s", symbol, drag)
+        return None
+    return OrderIntent(symbol, "BUY", shares, limit, reason=reason, stop_price=signal["stop"],
+                       good_till=good_till)
+
+
+def reward_risk_problem(limits: Limits, quantity: int, limit: float, stop: float) -> str | None:
+    """Why the trade's net reward/risk is too low, or None: (trade_target_r x R -
+    round-trip costs) / R must reach min_net_reward_risk (both from rules.json)."""
+    if limits.trade_target_r is None or limits.min_net_reward_risk is None:
+        return None
+    risk = quantity * (limit - stop)
+    if risk <= 0:
+        return "no risk distance"
+    fees = round_trip_commission(quantity, limit, limits.costs)
+    ratio = (limits.trade_target_r * risk - fees) / risk
+    if ratio < limits.min_net_reward_risk:
+        return (f"net reward/risk {ratio:.2f} < {limits.min_net_reward_risk:g} "
+                f"({limits.trade_target_r:g}R target, costs {fees:.2f} on R {risk:.2f})")
+    return None
+
+
+def _size_risk_adjusted(symbol, signal, limits: Limits, net_liq: float, limit: float,
+                        named: dict, deployed: float, reason: str, good_till) -> OrderIntent | None:
+    """position_sizing mode risk_adjusted: whole shares of the smallest of the target
+    notional, the exposure left under max_portfolio_exposure_pct of the (capped) account,
+    the risk-per-trade size, buying power / capital left and the order caps. A smaller
+    size than the target is accepted unless allow_partial_allocation is false or it is
+    below minimum_position_value_usd. Never above the capital (no leverage)."""
+    ps = limits.position_sizing
+    caps = dict(named)
+    caps["target_notional_usd"] = ps.target_notional_usd / limit
+    if ps.max_portfolio_exposure_pct is not None:
+        caps["max_portfolio_exposure_pct"] = max(
+            0.0, net_liq * ps.max_portfolio_exposure_pct / 100 - deployed) / limit
+    binding = min(caps, key=caps.get)
+    qty = math.floor(caps[binding] + 1e-9)
+    full = math.floor(caps["target_notional_usd"] + 1e-9)
+    if qty < 1:
+        log.info("signal %s skipped: risk-adjusted size below 1 share at %.2f (%s binds)",
+                 symbol, limit, binding)
+        return None
+    if qty < full and not ps.allow_partial_allocation:
+        log.info("signal %s skipped: risk-adjusted size %d < target %d shares (%s binds) and "
+                 "allow_partial_allocation is false", symbol, qty, full, binding)
+        return None
+    if ps.minimum_position_value_usd is not None and qty * limit < ps.minimum_position_value_usd:
+        log.info("signal %s skipped: risk-adjusted position %.0f USD < minimum %.0f (%s binds)",
+                 symbol, qty * limit, ps.minimum_position_value_usd, binding)
+        return None
+    problem = (commission_drag(qty, limit, signal["stop"], limits.max_commission_pct_of_risk,
+                               limits.costs)
+               or reward_risk_problem(limits, qty, limit, signal["stop"]))
+    if problem:
+        log.info("signal %s skipped: %s", symbol, problem)
+        return None
+    return OrderIntent(symbol, "BUY", qty, limit, reason=reason, stop_price=signal["stop"],
+                       good_till=good_till)
+
+
+def net_profit_at(avg_cost: float, quantity: int, price: float, costs) -> float:
+    """Estimated net USD of selling `quantity` shares (IBKR avgCost, which includes the
+    buy commission) on a trigger at `price`: the fill lands costs.exit_slippage_bps
+    lower and the sell order pays its commission and fees."""
+    fill = price * (1 - costs.exit_slippage_bps / 10_000)
+    return quantity * (fill - avg_cost) - costs.per_order(quantity, fill)
+
+
+def net_exit_price(avg_cost: float, quantity: int, net_usd: float, costs) -> float:
+    """The lowest tick price whose net_profit_at() is at least `net_usd` (rounded UP,
+    so the estimate never falls short of the target)."""
+    keep = 1 - costs.exit_slippage_bps / 10_000
+    price = avg_cost
+    for _ in range(5):  # the sell fee depends on the price only through its % cap
+        fees = costs.per_order(quantity, price * keep)
+        price = (quantity * avg_cost + net_usd + fees) / (quantity * keep)
+    price = to_tick(price, "BUY")
+    while net_profit_at(avg_cost, quantity, price, costs) < net_usd - 1e-9:
+        price = round(price + TICK, 2)
+    return price
 
 
 def closing_sell(symbol: str, quantity: int, price: float, reason: str,

@@ -144,7 +144,10 @@ class BlockRegistryTest(unittest.TestCase):
         self.assertIn("min_rvol", blocks.names("entry"))
         self.assertIn("low_of_day_minus_pct", blocks.names("stop"))
         self.assertEqual(blocks.names("exit"),
-                         ["close_above_sma", "force_close", "target_vwap", "time_stop"])
+                         ["close_above_sma", "force_close", "reversal_exit", "take_profit_net",
+                          "take_profit_r", "target_vwap", "time_stop"])
+        self.assertIn("pct_below_entry", blocks.names("stop"))
+        self.assertIn("breakeven_net", blocks.names("manage"))
 
     def test_defaults_and_label(self):
         block = blocks.build("entry", {"type": "prior_close_above_sma", "label": "D2"}, "x")
@@ -379,7 +382,7 @@ class EvaluationSafetyTest(unittest.TestCase):
             return "target hit"
         profile = NS(signal_exits=(NS(check=check),), holding="intraday")
         with mock.patch.object(orders, "_close_position",
-                               lambda ib, p, symbol, *a: [symbol]), \
+                               lambda ib, p, symbol, *a, **k: [symbol]), \
                 mock.patch.object(orders, "push"), \
                 self.assertLogs("paperbot", "WARNING") as logs:
             requests = orders.signal_exits(None, profile, state, held, {}, self.now)

@@ -24,8 +24,8 @@ from paperbot.core import market_data as md
 from paperbot.core.common import log, push, warn_once
 from paperbot.core.risk import CancelRequest, StopUpdate
 from paperbot.core.sizing import (LIMIT_SLIPPAGE, closing_market_sell, closing_sell,
-                                  split_shares, to_tick)
-from paperbot.indicators import swing_low
+                                  net_exit_price, net_profit_at, split_shares, to_tick)
+from paperbot.indicators import atr, swing_low
 
 ALERT_AT = dt.time(15, 58)  # still holding after this = force close is failing
 EXIT_STALE_SECONDS = 60  # an exit order still working after this is cancelled/replaced
@@ -156,13 +156,19 @@ def raise_stops(profile, state, held, working, bars):
     Stops only move up."""
     breakeven = profile.block("manage", "breakeven")
     trail = profile.block("manage", "trail_swing_low")
-    if breakeven is None and trail is None:
+    net_be = profile.block("manage", "breakeven_net")
+    trail_atr = profile.block("manage", "trail_atr")
+    if breakeven is None and trail is None and net_be is None and trail_atr is None:
         return
     for symbol, pos in held.items():
         st, rth = state["positions"].get(symbol), bars.get(symbol)
         if st is None or not rth or working.get(symbol, Working()).entries:
             continue
         price, entry = rth[-1].close, pos.avgCost
+        if net_be is not None:
+            _breakeven_net(profile, net_be, symbol, pos, st, price)
+        if trail_atr is not None:
+            _trail_atr(trail_atr, symbol, pos, st, rth)
         risk = entry - st["initial_stop"]
         if risk <= 0:
             continue
@@ -178,6 +184,49 @@ def raise_stops(profile, state, held, working, bars):
                 st["stop"] = swing
                 log.info("%s trailing stop raised to swing low %.2f", symbol, swing)
                 push(f"TRAIL {symbol}", lambda: f"stop ${old:.2f} -> ${swing:.2f}")
+
+
+def _breakeven_net(profile, block, symbol: str, pos, st: dict, price: float):
+    """breakeven_net (blocks/manage.py): track the best close since entry, and once the
+    estimated net profit reaches the activation level raise the stop to the
+    min-net-profit price. The stop only ever moves up; initial_stop is kept."""
+    costs, qty, avg = profile.limits.costs, int(pos.position), getattr(pos, "avgCost", None)
+    if costs is None or qty <= 0 or not isinstance(avg, (int, float)) or not avg > 0:
+        return
+    st["peak"] = max(st.get("peak") or avg, price)
+    if st.get("be_active"):
+        return
+    activation = block.activation_usd(qty * max(0.0, avg - st["initial_stop"]))
+    if activation <= 0 or net_profit_at(avg, qty, price, costs) < activation:
+        return
+    level = net_exit_price(avg, qty, block.min_net_profit_usd, costs)
+    if level >= price:
+        return  # the min-profit level is not below the market yet: no stop above the price
+    st["be_active"], st["be_price"] = True, level
+    st["stop"] = max(st["stop"], level)
+    log.info("%s net profit reached %.2f USD: stop to the min-net-profit level %.2f "
+             "(min %.2f USD after costs)", symbol, activation, st["stop"],
+             block.min_net_profit_usd)
+    push(f"BE {symbol}", lambda: f"stop -> ${st['stop']:.2f} (min net ${block.min_net_profit_usd:.2f})")
+
+
+def _trail_atr(block, symbol: str, pos, st: dict, rth: list):
+    """trail_atr (blocks/manage.py): from activation_r x R above the entry, the stop
+    follows atr_multiple x ATR of today's completed bars below the last close. Up only."""
+    avg = getattr(pos, "avgCost", None)
+    if not isinstance(avg, (int, float)) or not avg > 0:
+        return
+    price, risk = rth[-1].close, avg - st["initial_stop"]
+    if risk <= 0 or price < avg + block.activation_r * risk:
+        return
+    value = atr(rth, block.atr_period)
+    if value is None:
+        return
+    level = to_tick(price - block.atr_multiple * value, "STOP")
+    if level > st["stop"] and level < price:
+        old, st["stop"], st["trailing"] = st["stop"], level, True
+        log.info("%s ATR trailing stop raised %.2f -> %.2f", symbol, old, level)
+        push(f"TRAIL {symbol}", lambda: f"stop ${old:.2f} -> ${level:.2f}")
 
 
 def partial_profits(ib, profile, state, held, working, bars) -> list:
@@ -245,7 +294,7 @@ def settle_partial(symbol: str, st: dict, shares: int):
 
 
 def _close_position(ib, profile, symbol, pos, st, w, now, label: str, attempts_key: str,
-                    reason: str, market: bool = False) -> list:
+                    reason: str, market: bool = False, floor: float | None = None) -> list:
     """Requests that flatten one position: cancel its working exits and entries, then
     a marketable limit SELL (from the live bid, wider each attempt) for every share,
     or a market SELL when `market` (the force close's last resort).
@@ -287,8 +336,12 @@ def _close_position(ib, profile, symbol, pos, st, w, now, label: str, attempts_k
                                             oca_group=oca or None))
         return requests
     slippage = LIMIT_SLIPPAGE * min(st[attempts_key], 5)
-    requests.append(closing_sell(symbol, int(pos.position), price, text, slippage,
-                                 oca_group=oca or None))
+    sell = closing_sell(symbol, int(pos.position), price, text, slippage, oca_group=oca or None)
+    if floor is not None and sell.limit_price < floor:
+        # a net-profit exit (take profit / reversal) is never priced below its level;
+        # emergency closes (force close, daily target, carry-over) pass no floor
+        sell.limit_price = floor
+    requests.append(sell)
     return requests
 
 
@@ -379,7 +432,8 @@ def signal_exits(ib, profile, state, held, working, now) -> list:
         if any(age_seconds(t) < EXIT_STALE_SECONDS for t in w.exits):
             continue  # the current exit order is still fresh
         requests += _close_position(ib, profile, symbol, pos, st, w, now, "exit",
-                                    "exit_attempts", "exit (attempt {attempt}): " + st["exit_reason"])
+                                    "exit_attempts", "exit (attempt {attempt}): " + st["exit_reason"],
+                                    floor=st.get("exit_floor"))
     if decided:
         push("EXIT signal", lambda: "; ".join(decided))
     return requests

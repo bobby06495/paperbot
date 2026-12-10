@@ -34,6 +34,36 @@ class AtrMultiple(StopBlock):
         return to_tick(ctx.price() - self.multiple * value, "STOP")
 
 
+@register("stop", "pct_below_entry")
+class PctBelowEntry(StopBlock):
+    """pct percent below the last completed close (the entry's reference price): a
+    fixed-distance protective stop, so a fixed investment carries a known risk."""
+    PARAMS = {"pct": (float, REQUIRED)}
+
+    def validate(self, where):
+        from paperbot.core.risk import ConfigError
+        if not self.pct < 100:
+            raise ConfigError(f"{where}: pct must be below 100, got {self.pct!r}")
+
+    def compute(self, ctx):
+        return to_tick(ctx.price() * (1 - self.pct / 100), "STOP")
+
+
+@register("stop", "atr_intraday")
+class AtrIntraday(StopBlock):
+    """`multiple` x the Wilder ATR(period) of today's completed bars of the strategy's
+    timeframe below the last completed close: a volatility-scaled intraday stop.
+    Fails (no entry) until today has period + 1 completed bars."""
+    PARAMS = {"multiple": (float, REQUIRED), "period": (int, 14)}
+    NEEDS = "intraday"
+
+    def compute(self, ctx):
+        value = atr(ctx.rth(), self.period)
+        if value is None:
+            raise Fail(f"intraday ATR({self.period}) n/a: fewer than {self.period + 1} bars today")
+        return to_tick(ctx.price() - self.multiple * value, "STOP")
+
+
 @register("stop", "sigma_below_entry")
 class SigmaBelowEntry(StopBlock):
     """`sigma` x today's VWAP standard deviation below the last completed close."""

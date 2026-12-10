@@ -1,0 +1,18 @@
+{
+  "id": "EXP-trend_join_long-audit-partial-0p75R",
+  "strategy_id": "trend_join_long",
+  "title": "Trend Join Long: audit-partial-0p75R",
+  "status": "proposed",
+  "created": "2026-11-16",
+  "hypothesis": "Partial profit at 0.75R instead of 1.0R.",
+  "reason": "Audit 2026-11-16 (1-year, 1,517-symbol, $5,000 backtest). Never applied to rules.json.",
+  "evidence": "See the audit report on the backtesting dashboard.",
+  "changes": {
+    "manage.0.at_R": 0.75
+  },
+  "baseline_values": {
+    "manage.0.at_R": 1.0
+  },
+  "data_periods": "Choose on the validation segment only. The out-of-sample segment is reported once as an untouched-data check.",
+  "approval": "Not applied. Changing config/rules.json requires a human review."
+}

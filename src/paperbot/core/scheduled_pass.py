@@ -369,6 +369,7 @@ def _connected_run(gate, submit, cfg, profile, guard, log) -> int:
                     gate = "force_close"
                     handled += one_pass(ib, guard, cfg, account, pnl, submit)
         if (gate == "run" and bot.target_hit(guard) and profile.holding == "intraday"
+                and profile.limits.daily_target_action == "flatten"
                 and holds_bot_positions(ib, account)):
             gate = "force_close"  # daily profit target: flatten now, like the force close
             log.info("daily profit target reached: staying connected to close positions")

@@ -1,0 +1,91 @@
+{
+  "id": "EXP-trend_join_optimized-F-quality",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: F-quality",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "hypothesis": "C + entry-quality score (min 55 of 80; relative strength off).",
+  "reason": "Strategy optimization research, 2026-11-19 (docs/STRATEGY_OPTIMIZATION_REPORT.md).",
+  "evidence": "docs/STRATEGY_OPTIMIZATION_REPORT.md",
+  "data_periods": "Identical 2026-08-14..2026-11-13 IBKR dataset (already analysed: not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "entry": [
+      {
+        "type": "min_prior_close",
+        "min_usd": 3.0
+      },
+      {
+        "type": "prior_close_above_sma",
+        "label": "D2",
+        "period": 200
+      },
+      {
+        "type": "min_price",
+        "min_usd": 3.0
+      },
+      {
+        "type": "min_gap_pct",
+        "label": "D3",
+        "min_pct": 1.5
+      },
+      {
+        "type": "above_prior_day_high",
+        "label": "D1"
+      },
+      {
+        "type": "above_premarket_high",
+        "label": "I1"
+      },
+      {
+        "type": "new_high_of_day",
+        "label": "I2"
+      },
+      {
+        "type": "min_rvol",
+        "label": "I3",
+        "min": 1.5,
+        "lookback_days": 14
+      },
+      {
+        "type": "quality_score",
+        "label": "Q1",
+        "minimum_score": 55.0,
+        "w_relative_volume": 25.0,
+        "rvol_min": 2.0,
+        "w_vwap_alignment": 20.0,
+        "w_relative_strength": null,
+        "w_breakout_confirmation": 20.0,
+        "breakout_volume_ratio": 1.5,
+        "w_liquidity": 15.0,
+        "min_dollar_volume_usd": 20000000.0
+      }
+    ],
+    "stop": {
+      "type": "pct_below_entry",
+      "pct": 0.5
+    },
+    "manage": [
+      {
+        "type": "breakeven_net",
+        "activate_at_net_usd": 40.0,
+        "min_net_profit_usd": 1.0
+      }
+    ],
+    "exit": [
+      {
+        "type": "take_profit_net"
+      },
+      {
+        "type": "reversal_exit",
+        "giveback_pct": 50.0
+      },
+      {
+        "type": "force_close"
+      }
+    ],
+    "risk.daily_target_action": "flatten",
+    "risk.max_risk_per_trade_pct": 1.0,
+    "risk.min_net_reward_risk": 0.01
+  }
+}

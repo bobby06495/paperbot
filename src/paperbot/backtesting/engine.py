@@ -64,7 +64,7 @@ from paperbot.core import risk as core_risk
 from paperbot.core import sizing as core_sizing
 from paperbot.core.common import RTH_CLOSE, RTH_OPEN
 from paperbot.core.risk import (AccountState, CancelRequest, OrderIntent, RiskGuard, StopUpdate,
-                                deployed_usd, round_trip_commission)
+                                deployed_usd, halt_roles, round_trip_commission)
 from paperbot.market import market_calendar
 from paperbot.market import universe as index_universe
 from paperbot.runtime import runstate
@@ -83,9 +83,10 @@ def _bps(x: float) -> float:
     return x / 10_000
 
 
-def commission_per_side(quantity: int, price: float) -> float:
-    """IBKR Fixed commission for one order (core/risk's round-trip estimate / 2)."""
-    return round_trip_commission(quantity, price) / 2
+def commission_per_side(quantity: int, price: float, costs=None) -> float:
+    """Commission (and pass-through fees) for one order: the strategy's rules.json
+    risk.costs, else IBKR Fixed (core/risk's round-trip estimate / 2)."""
+    return round_trip_commission(quantity, price, costs) / 2
 
 
 # ---------------------------------------------------------------- simulated broker objects
@@ -306,6 +307,17 @@ def skip_category(text: str) -> str:
         return "below 1 share (order caps / buying power)"
     if text.startswith("no live quote"):
         return "no live quote"
+    if text.startswith("risk-adjusted"):
+        cap = re.search(r"\((\S+) binds\)", text)
+        what = "below minimum position value" if "minimum" in text else "below 1 share"
+        return f"risk-adjusted size {what}" + (f" ({cap.group(1)})" if cap else "")
+    if text.startswith("net reward/risk"):
+        return "net reward/risk below minimum"
+    if text.startswith("mapped investment"):
+        if "capital allocation" in text:
+            return "mapped investment > capital allocation"
+        cap = re.search(r"; (.+?) allows", text)
+        return f"mapped investment limited by {cap.group(1)}" if cap else "mapped investment"
     return text[:60]
 
 
@@ -703,11 +715,12 @@ class Simulator:
         self._expire_entries(when)
         self.now = when
         daily = self._equity() - self._day_start_equity
-        was_halted = self.guard.halted
+        was_halted, was_target = self.guard.halted, self.guard.target_hit is True
         self.guard.update_daily_pnl(daily)
         if self.guard.halted and not was_halted:
+            roles = halt_roles(self.guard, was_target)  # as the live runner (core/engine)
             for o in self.working():
-                if o.role in ("entry", "exit"):
+                if o.role in roles:
                     self._cancel(o, f"halt: {self.guard.halt_reason}")
             self.event("halt", reason=self.guard.halt_reason)
         try:
@@ -910,17 +923,23 @@ class Simulator:
             trade.warn("entry_filled_below_stop" if after_entry else "gap_through_stop")
         else:
             ref, note = level, "stop triggered"
-        trade.reason(self._stop_label(symbol))
+        trade.reason(self._stop_label(symbol, level))
         self._sell(stop, ref * (1 - cost), ref, start, note, quantity=min(stop.remaining, pos.qty))
         return ambiguous
 
-    def _stop_label(self, symbol: str) -> str:
+    def _stop_label(self, symbol: str, level: float | None = None) -> str:
+        """Which stop filled; `level` is the stop price in force for that bar (a raise
+        applies from the next bar, so state alone can name a stop that was not live)."""
         try:
             st = rule_strategy.load_state()["positions"].get(symbol) or {}
         except Exception:  # noqa: BLE001
             st = {}
         if not st or st.get("stop", 0) <= st.get("initial_stop", 0) + 1e-9:
             return "initial stop"
+        if level is not None and level <= st.get("initial_stop", 0) + 1e-9:
+            return "initial stop"
+        if st.get("be_active") and (level is None or level >= st.get("be_price", 0) - 1e-9):
+            return "min-net-profit stop"  # breakeven_net raised it (it may still fill lower)
         pos = self.positions.get(symbol)
         if st.get("breakeven") and pos and abs(st["stop"] - pos.avg_cost) < 0.02:
             return "breakeven stop"
@@ -956,7 +975,8 @@ class Simulator:
         before = order.commission
         order.filled += qty
         order.fill_value += qty * price
-        total = commission_per_side(order.filled, order.fill_value / order.filled)
+        total = commission_per_side(order.filled, order.fill_value / order.filled,
+                                    self.profile.limits.costs)
         fee = round(max(0.0, total - before), 4)
         order.commission += fee
         slip = round(abs(price - ref) * qty, 4)
@@ -1101,6 +1121,10 @@ def exit_label(reason: str) -> str:
         return "partial profit"
     if r.startswith("exit"):
         signal = r.split(": ", 1)[1] if ": " in r else ""
+        if signal.startswith("take profit"):
+            return "take profit"
+        if signal.startswith("reversal"):
+            return "reversal exit"
         text = re.sub(r"\s+", " ", re.sub(r"[0-9][0-9.]*", "", signal)).replace("( ", "(").replace(" )", ")")
         return f"exit signal: {text.strip()}" if signal else "exit signal"
     return r or "exit"

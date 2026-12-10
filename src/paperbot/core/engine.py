@@ -82,7 +82,8 @@ from paperbot.core import selector
 from paperbot.core.account import buying_power_usd, daily_pnl, net_liquidation_usd
 from paperbot.market import market_calendar
 from paperbot.core.risk import (ET, AccountState, CancelRequest, DrawdownBreaker, OrderIntent,
-                                RiskGuard, StopUpdate, deployed_usd, ref_role, require_limits)
+                                RiskGuard, StopUpdate, deployed_usd, halt_roles, ref_role,
+                                require_limits)
 from paperbot.strategies import rule_strategy as strategy
 from paperbot.system import procs
 
@@ -172,10 +173,10 @@ def qualify(ib: IB, symbol: str, timeout: float) -> Stock | None:
     return contract if contract.conId else None
 
 
-def cancel_working(ib: IB, why: str):
-    """Cancel the bot's working entry and exit orders. Protective stops stay at IBKR."""
+def cancel_working(ib: IB, why: str, roles: tuple[str, ...] = ("entry", "exit")):
+    """Cancel the bot's working entry and exit orders (`roles`). Protective stops stay at IBKR."""
     for trade in ib.openTrades():
-        if ref_role(trade.order.orderRef) in ("entry", "exit") and not trade.isDone():
+        if ref_role(trade.order.orderRef) in roles and not trade.isDone():
             log.warning("cancelling order %s (%s)", trade.order.orderId, why)
             ib.cancelOrder(trade.order)
             journal("cancel", orderId=trade.order.orderId, why=why)
@@ -533,7 +534,7 @@ def update_guard(ib: IB, guard: RiskGuard, daily: float | None):
     was_halted, was_target = guard.halted, target_hit(guard)
     guard.update_daily_pnl(daily)
     if guard.halted and not was_halted:
-        cancel_working(ib, guard.halt_reason)
+        cancel_working(ib, guard.halt_reason, halt_roles(guard, was_target))
     if target_hit(guard) and not was_target:
         target = guard.limits.daily_profit_target_usd
         log.warning("daily profit target %.2f reached (daily P&L %s): no new entries today; "

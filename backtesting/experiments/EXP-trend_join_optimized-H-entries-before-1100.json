@@ -1,0 +1,15 @@
+{
+  "id": "EXP-trend_join_optimized-H-entries-before-1100",
+  "strategy_id": "trend_join_optimized",
+  "title": "Trend Join Optimized: H-entries-before-1100",
+  "status": "proposed",
+  "created": "2026-11-19",
+  "hypothesis": "Combined model with no entries after 11:00 ET.",
+  "reason": "Strategy optimization research, 2026-11-19 (docs/STRATEGY_OPTIMIZATION_REPORT.md).",
+  "evidence": "docs/STRATEGY_OPTIMIZATION_REPORT.md",
+  "data_periods": "Identical 2026-08-14..2026-11-13 IBKR dataset (already analysed: not untouched).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "changes": {
+    "time_filter.latest_entry_et": "11:00"
+  }
+}

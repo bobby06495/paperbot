@@ -52,8 +52,11 @@ def with_universe(key: str, uni: dict) -> dict:
 class ConfigTest(unittest.TestCase):
     def test_live_rules_load_with_the_new_universes(self):
         loaded = profiles.load_all(config=LIMITS)
-        self.assertEqual(list(loaded), ["trend_join_long", "macro_swing_etf",
-                                        "equity_mean_reversion"])  # identifiers unchanged
+        existing = [k for k in loaded if k not in ("trend_join_dynamic", "trend_join_optimized")]
+        self.assertEqual(existing, ["trend_join_long", "macro_swing_etf",
+                                    "equity_mean_reversion"])  # identifiers unchanged
+        self.assertIn("trend_join_dynamic", loaded)  # the dynamic-exit model, added alongside
+        self.assertIn("trend_join_optimized", loaded)  # research candidate, added alongside
         tjl = loaded["trend_join_long"]
         self.assertEqual(universe.indexes_of(tjl.universe), tuple(FOUR))
         self.assertEqual(tjl.universe["source"], "watchlist")

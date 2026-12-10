@@ -1,0 +1,14 @@
+{
+  "id": "EXP-trend_join_optimized-onerule-RVOL1p2",
+  "title": "Trend Join Optimized: Minimum relative volume 1.5 -> 1.2.",
+  "strategy_id": "trend_join_optimized",
+  "status": "proposed",
+  "created": "2026-11-27",
+  "reason": "One-rule-at-a-time test, 2026-11-27. Choose on 2026-05-27..2026-09-25 (85 sessions); frozen choice checked once on 2026-09-28..2026-11-25 (43 sessions).",
+  "data_periods": "IBKR 5m, same 100 symbols, capital and cost model as run 20261127T054741Z-37d95a. Holdout 2026-09-28..2026-11-25 not used for selection (the baseline's full-period total was already seen).",
+  "approval": "Not applied. Changing config/rules.json requires a human review.",
+  "hypothesis": "Minimum relative volume 1.5 -> 1.2.",
+  "changes": {
+    "entry.7.min": 1.2
+  }
+}
