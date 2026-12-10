@@ -13,7 +13,7 @@ Date: 2026-12-10 · Branch `enhancements` (uncommitted).
 > **Bottom line.** No strategy shows a reliable positive edge.
 >
 > - Every 95% confidence interval for expectancy includes zero.
-> - Every strategy loses money at 2× costs.
+> - Every strategy loses money at 2× costs, both re-costed and fully re-simulated.
 > - The three walk-forward selections all lost out of sample.
 > - No strategy reliably reached USD 100 per day. Across six strategies × 65 sessions, the best was
 >   2 days, by `trend_join_dynamic`, which lost USD 305 overall.
@@ -125,11 +125,41 @@ filter (`max_commission_pct_of_risk` = 10% of R) reject every entry. This is inf
 twice the fees these strategies would not trade at a USD 5,000 account size. But it is not a stress
 test of the trades themselves.
 
-**Not run:** the planned execution-only stress jobs (`A-*-exec2x/3x`: spread and slippage ×k,
-commission 1×; 12 jobs). Starting them was blocked by the session's permission check. They are
-defined in `research/harness.py` and resume with `python -m paperbot.research.harness run`. Until
-then, the re-cost columns above are the cost-stress evidence. They do not model trades that higher
-costs would have prevented.
+**Execution-only full re-simulations (`A-*-exec2x/3x`).** These scale spread and slippage by k and
+keep commission at 1×, so the strategies' fee filters are not triggered. Unlike the re-cost, they
+re-simulate every decision with the worse fills.
+
+| Full sim, spread + slippage ×k | 1× net (PF) | 2× trades | 2× net (PF) | 2× expectancy [95% CI] | 3× trades | 3× net (PF) | 3× expectancy [95% CI] | 3× max DD |
+|---|---|---|---|---|---|---|---|---|
+| TJ Long | −87.69 (0.83) | 102 | −116.05 (0.77) | −1.14 [−3.32, 1.06] | 101 | −156.84 (0.70) | −1.55 [−3.76, 0.67] | 204.07 |
+| TJ Dynamic | −305.52 (0.47) | 41 | −308.87 (0.60) | −7.53 [−19.40, 7.37] | 35 | −322.76 (0.55) | −9.22 [−22.42, 6.08] | 373.52 |
+| TJ Optimized | +15.50 (1.04) | 49 | −121.60 (0.75) | −2.48 [−8.24, 3.50] | **0** § | – | – | – |
+| VWAP Mom. | −23.55 (0.97) | 83 | −200.68 (0.78) | −2.42 [−7.25, 2.71] | 85 | −296.89 (0.70) | −3.49 [−8.23, 1.39] | 410.36 |
+| Rel. Strength | −271.80 (0.64) | 65 | −340.23 (0.56) | −5.23 [−10.35, 0.10] | 63 | −417.19 (0.48) | **−6.62 [−11.59, −1.05]** | 451.54 |
+| Pullback | +94.27 (1.10) | 98 | −306.79 (0.71) | −3.13 [−7.60, 1.49] | 99 | −390.66 (0.65) | −3.95 [−8.39, 0.72] | 474.22 |
+
+§ At 3×, the simulated quoted spread is 12 bps. That is above `trend_join_optimized`'s 10 bps
+`max_spread_bps` safety filter, so all 574 entry checks were correctly refused. The three research
+strategies use a 15 bps limit and still traded.
+
+**What the full simulations confirm:**
+
+- **No strategy survives.** Every strategy is negative at 2× and 3× spread and slippage.
+- **The two positive 1× results reverse:** Pullback +94 → −307 (2×), and Optimized +16 → −122 (2×).
+- **Relative Strength at 3× is statistically negative,** since its confidence interval excludes zero.
+- **Trade counts barely change** (for example, Pullback 98 → 98 → 99). Worse fills do not stop the
+  trades; they only make each one worse. The losses therefore come from execution cost per trade,
+  not from a change in selection.
+- **Days below −USD 50 increase:**
+
+  | Strategy | 1× | 3× |
+  |---|---|---|
+  | VWAP | 1 | 5 |
+  | Pullback | 2 | 3 |
+  | RSM | 0 | 2 |
+
+- **The USD 100 day still occurs only for `trend_join_dynamic`** (3 days at both 2× and 3×), while
+  it loses USD 309–323 overall.
 
 **Regimes** (expectancy by SPY regime, n):
 
@@ -309,8 +339,9 @@ Test evidence for each step is in the validation audit, section 3.
 - **Strongest net expectancy?** `momentum_pullback`, +0.96 per trade, CI [−3.82, +6.04]. That is not
   distinguishable from zero.
 - **Lowest drawdown?** `trend_join_long` (USD 145.66), then `trend_join_optimized` (USD 151.32).
-- **Survived cost stress?** None. Everything is negative at 2× re-cost, and the full sims stop
-  trading at 2× commission.
+- **Survived cost stress?** None. Every strategy is negative in the full re-simulations at 2× and 3×
+  spread and slippage, and in the 2× and 3× re-costs. Relative Strength at 3× is significantly
+  negative. At 2× commission, the strategies' own fee filters stop them trading.
 - **USD 100 daily objective?** Not reliably achieved by any strategy. `trend_join_dynamic` reached
   it 2 times out of 65 while losing overall; every other strategy reached it 0 times. The shared
   replay reached it 1 time out of 65.
@@ -371,5 +402,7 @@ Only VWAP beats the base rate, and only marginally.
   - No historical quotes: the spread is modelled.
   - 5-minute bars: when a stop and an exit fall in the same bar, the stop is assumed first.
   - The shared-portfolio figures are a completed-trade replay.
-  - The cost stress is a re-cost of the same trades; the execution-only full sims were not run.
+  - The cost stress has two parts: a re-cost of the same trades, and full re-simulations with
+    spread and slippage ×2 and ×3. Commission was not scaled in the full sims, because scaling it
+    trips the strategies' fee filters.
 - **Regime coverage.** About 70% of sessions were SPY up-trend days.
